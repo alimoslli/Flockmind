@@ -7,6 +7,9 @@ swiftc -O -target arm64-apple-macos13 Sources/Perch/*.swift -o build/Perch-arm64
 swiftc -O -target x86_64-apple-macos13 Sources/Perch/*.swift -o build/Perch-x86_64
 lipo -create build/Perch-arm64 build/Perch-x86_64 -output build/Perch.app/Contents/MacOS/Perch
 cp Info.plist build/Perch.app/Contents/Info.plist
+# The logo: the PNGs in Icon/ become one Mac icon file.
+rm -rf build/Perch.iconset && cp -R Icon build/Perch.iconset
+iconutil -c icns build/Perch.iconset -o build/Perch.app/Contents/Resources/Perch.icns
 # Signed "ad hoc": enough to run, not yet Apple's stamp. The first open needs "Open Anyway" in System Settings.
 codesign --force --deep --sign - build/Perch.app
 (cd build && ditto -c -k --keepParent Perch.app Perch.zip)
