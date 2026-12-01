@@ -439,8 +439,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Other chats on the branch beside it: any that need you first, then the ones working.
         let others = live.filter { $0.id != agent.id }
         let needy = others.filter { $0.state == .needsYou }
-        let busy = others.filter { $0.state == .working || $0.state == .thinking }
-        show.friends = (needy.map { (id: $0.id, kind: kind(of: $0.id), needs: true) } + busy.map { (id: $0.id, kind: kind(of: $0.id), needs: false) }).prefix(3).map { $0 }
+        let busyOthers = others.filter { $0.state == .working || $0.state == .thinking }
+        show.friends = (needy.map { (id: $0.id, kind: kind(of: $0.id), needs: true) } + busyOthers.map { (id: $0.id, kind: kind(of: $0.id), needs: false) }).prefix(3).map { $0 }
         if let card = card, card.kind == .needs { show.mood = .needsYou }
         overlay.view.show = show
 
