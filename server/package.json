@@ -1,0 +1,7 @@
+{
+  "name": "perch-service",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The Perch relay: agents report what they are doing, your Perch app reads it.",
+  "engines": { "node": "22.x" }
+}
