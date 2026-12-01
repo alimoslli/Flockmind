@@ -12,6 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          PERCH_SIGN_P12: ${{ secrets.PERCH_SIGN_P12 }}
         run: ./mac/build.sh
       - name: Keep the app with this run
         uses: actions/upload-artifact@v4
@@ -21,4 +24,4 @@ jobs:
       - name: Put it on the downloads page
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.12.${{ github.run_number }}" mac/build/Perch.zip --title "Perch 0.12.${{ github.run_number }}" --notes "Download Perch.zip, open it, and drag Perch to Applications."
+        run: gh release create "v0.12.${{ github.run_number }}" mac/build/Perch.zip --title "Perch 0.12.${{ github.run_number }}" --notes "Perch updates itself from here. First time: download Perch.zip, open it, and drag Perch to Applications."

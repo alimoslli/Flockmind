@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let watcher = FrontWatcher()
     private let reports = ReportReader()
     private let flock = FlockPanel()
+    private let updater = Updater()
     private let watchQueue = DispatchQueue(label: "perch.watch", qos: .utility)
     private let defaults = UserDefaults.standard
     private let stamps = ISO8601DateFormatter()
@@ -110,6 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.watchFront() })
         timers.append(Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.fetchReports() })
         timers.append(Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.watchAway() })
+        // Perch keeps itself up to date: soon after it opens, then every three hours.
+        timers.append(Timer.scheduledTimer(withTimeInterval: 3 * 3600, repeats: true) { [weak self] _ in self?.checkForUpdate() })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.checkForUpdate() }
         for timer in timers { RunLoop.main.add(timer, forMode: .common) }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.overlay.settle() }
         readAgents()
@@ -451,6 +455,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshFlock()
     }
 
+    // ---- Updates ----
+    /// Installs a newer Perch when there is one, at a quiet moment: no card on screen and the flock closed.
+    private func checkForUpdate(then: ((String) -> Void)? = nil) {
+        updater.check(ready: { [weak self] in
+            guard let self = self else { return false }
+            return self.currentCard() == nil && !self.flock.isShown
+        }, done: { [weak self] words in then?(words); self?.pushCenter() })
+    }
+
+    @objc private func checkNow() {
+        checkForUpdate { words in
+            let alert = NSAlert()
+            alert.messageText = words
+            alert.runModal()
+        }
+    }
+
     // ---- The flock: what opens when you click the bird ----
     private func toggleFlock() {
         if flock.isShown { flock.hide(); return }
@@ -755,6 +776,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(open)
         menu.addItem(.separator())
         for item in placeItems() { menu.addItem(item) }
+        menu.addItem(.separator())
+        let update = NSMenuItem(title: "Check for updates", action: #selector(checkNow), keyEquivalent: "")
+        update.target = self
+        menu.addItem(update)
+        let version = NSMenuItem(title: "Perch 0.12.\(updater.build) · \(updater.status)", action: nil, keyEquivalent: "")
+        version.isEnabled = false
+        menu.addItem(version)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit Perch", action: #selector(quit), keyEquivalent: "q")
         quit.target = self

@@ -1,0 +1,131 @@
+import AppKit
+
+// Perch keeps itself up to date: every few hours it looks at the downloads page, and when there is a newer build it
+// downloads it, checks that it is signed with Perch's own certificate, and swaps itself for it. Because every build
+// carries the same signature, the Mac keeps Perch's permission across updates.
+
+final class Updater {
+    /// The public downloads page's newest build.
+    private let latest = URL(string: "https://api.github.com/repos/alimoslli/Perch/releases/latest")!
+    /// The fingerprint of Perch's own signing certificate. A download signed with anything else is never installed.
+    private let pinnedCertificate = "36ab8b6bc82bc6cb92040f70bf1553f44167953a"
+    private var busy = false
+
+    /// What the last check found, in plain words.
+    private(set) var status = "Not checked yet."
+
+    /// This build's number.
+    var build: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
+
+    /// Updates only work from Applications: elsewhere macOS runs a hidden copy that can't be replaced.
+    var canUpdate: Bool {
+        let path = Bundle.main.bundlePath
+        return path.hasPrefix("/Applications/") && !path.contains("/AppTranslocation/")
+    }
+
+    /// Looks for a newer build and, when there is one, installs it and reopens Perch.
+    /// `ready` is asked just before the swap, so an update never lands while a card is on screen.
+    func check(ready: @escaping () -> Bool = { true }, done: ((String) -> Void)? = nil) {
+        guard !busy else { return }
+        guard canUpdate else { finish("Updates start once Perch is in Applications.", done); return }
+        busy = true
+        var request = URLRequest(url: latest)
+        request.setValue("Perch", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 20
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+            guard let self = self else { return }
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let data = data,
+                  let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let tag = top["tag_name"] as? String,
+                  let newest = Int(tag.split(separator: ".").last ?? ""),
+                  let assets = top["assets"] as? [[String: Any]],
+                  let zip = assets.first(where: { ($0["name"] as? String) == "Perch.zip" })?["browser_download_url"] as? String,
+                  let zipURL = URL(string: zip), zipURL.host == "github.com" || zipURL.host?.hasSuffix(".githubusercontent.com") == true
+            else { return self.finish("Can't reach the downloads page right now.", done) }
+            guard newest > self.build else { return self.finish("Perch is up to date (0.12.\(self.build)).", done) }
+            self.download(zipURL, newest: newest, ready: ready, done: done)
+        }.resume()
+    }
+
+    private func download(_ url: URL, newest: Int, ready: @escaping () -> Bool, done: ((String) -> Void)?) {
+        URLSession.shared.downloadTask(with: url) { [weak self] file, response, _ in
+            guard let self = self else { return }
+            guard let file = file, (response as? HTTPURLResponse)?.statusCode == 200 else {
+                return self.finish("The update didn't download. Perch will try again later.", done)
+            }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("perch-update-\(newest)")
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let zip = folder.appendingPathComponent("Perch.zip")
+            try? FileManager.default.moveItem(at: file, to: zip)
+            guard self.run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path]).ok else {
+                return self.finish("The update couldn't be opened. Perch will try again later.", done)
+            }
+            let app = folder.appendingPathComponent("Perch.app")
+            guard self.isPerch(app) else {
+                return self.finish("The update isn't signed as Perch, so it wasn't installed.", done)
+            }
+            DispatchQueue.main.async {
+                // Wait for a quiet moment (no card on screen), then swap.
+                self.whenReady(ready) { self.install(app, newest: newest, done: done) }
+            }
+        }.resume()
+    }
+
+    /// Checks the download is really Perch: intact, and signed with Perch's own certificate.
+    private func isPerch(_ app: URL) -> Bool {
+        guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path]).ok else { return false }
+        let requirement = run("/usr/bin/codesign", ["-d", "-r-", app.path]).output.lowercased()
+        return requirement.contains("identifier \"app.perch.mac\"") && requirement.contains(pinnedCertificate)
+    }
+
+    private func whenReady(_ ready: @escaping () -> Bool, then: @escaping () -> Void) {
+        if ready() { then(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.whenReady(ready, then: then) }
+    }
+
+    private func install(_ app: URL, newest: Int, done: ((String) -> Void)?) {
+        let target = URL(fileURLWithPath: "/Applications/Perch.app")
+        let old = FileManager.default.temporaryDirectory.appendingPathComponent("Perch-old-\(build).app")
+        try? FileManager.default.removeItem(at: old)
+        do {
+            // Move this copy aside (it keeps running), put the new one in its place, then open it.
+            try FileManager.default.moveItem(at: target, to: old)
+            try FileManager.default.copyItem(at: app, to: target)
+        } catch {
+            if !FileManager.default.fileExists(atPath: target.path) { try? FileManager.default.moveItem(at: old, to: target) }
+            return finish("The update couldn't be put in Applications. Perch will try again later.", done)
+        }
+        _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", target.path])
+        status = "Updated to 0.12.\(newest)."
+        done?(status)
+        let reopen = Process()
+        reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+        reopen.arguments = ["-c", "sleep 1; open \"\(target.path)\"; rm -rf \"\(old.path)\""]
+        try? reopen.run()
+        NSApp.terminate(nil)
+    }
+
+    private func finish(_ words: String, _ done: ((String) -> Void)?) {
+        DispatchQueue.main.async {
+            self.busy = false
+            self.status = words
+            done?(words)
+        }
+    }
+
+    @discardableResult
+    private func run(_ tool: String, _ arguments: [String]) -> (ok: Bool, output: String) {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: tool)
+        task.arguments = arguments
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = pipe
+        do { try task.run() } catch { return (false, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        return (task.terminationStatus == 0, String(data: data, encoding: .utf8) ?? "")
+    }
+}
