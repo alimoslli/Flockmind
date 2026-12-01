@@ -1,0 +1,11 @@
+{
+  "name": "perch",
+  "owner": { "name": "Perch" },
+  "plugins": [
+    {
+      "name": "perch",
+      "source": "./plugin",
+      "description": "Tells Perch what each agent is doing: working, finished a task, sent a helper, needs you, done. Never sends what you or the agent wrote."
+    }
+  ]
+}

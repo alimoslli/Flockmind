@@ -7,10 +7,28 @@
 //
 // It needs no packages. It never throws and never prints: a failure just means one report is missed.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
 const STEP_EVERY_MS = 15_000
+/** Your Perch. PERCH_URL can point somewhere else. */
+export const PERCH_HOME = 'https://perch-ali-b745.vercel.app'
+/** Where Perch for Mac keeps the key you pasted into Live reports. */
+const MAC_KEY = join(homedir(), 'Library', 'Application Support', 'Perch', 'key')
+
+/** Where to report, or null to stay quiet. */
+export function perchUrl(env) {
+  const base = String(env.PERCH_URL || PERCH_HOME).replace(/\/+$/, '')
+  return /^https:\/\//.test(base) ? base : null
+}
+
+/** The key to send. In a cloud chat the key is added on the way out, so none is kept here. On a Mac it is the one
+ *  saved in Perch for Mac (or PERCH_KEY). Anywhere else without a key there is nothing to send. */
+export function perchKey(env, readMacKey = () => readFileSync(MAC_KEY, 'utf8')) {
+  if (env.PERCH_KEY) return env.PERCH_KEY.trim()
+  if (env.CLAUDE_CODE_REMOTE_SDK_URL || env.CLAUDE_CODE_REMOTE) return 'added-on-the-way-out'
+  try { return readMacKey().trim() || null } catch { return null }
+}
 
 /** One step, said plainly. Only names and fixed phrases. */
 export function stepLine(tool, input = {}) {
@@ -91,8 +109,9 @@ export function next(notes, event, now) {
 }
 
 async function main() {
-  const base = (process.env.PERCH_URL ?? '').replace(/\/+$/, '')
-  if (!/^https:\/\//.test(base)) return
+  const base = perchUrl(process.env)
+  const key = perchKey(process.env)
+  if (!base || !key) return
   let event
   try { event = JSON.parse(readFileSync(0, 'utf8')) } catch { return }
   const cloud = cloudId(process.env)
@@ -113,8 +132,6 @@ async function main() {
     project: typeof event.cwd === 'string' ? basename(event.cwd).slice(0, 60) : '',
     state: n.state, line: n.line, eggs: n.eggs, total: n.total, helpers: n.helpers, since: n.since, at: now,
   }
-  // In a cloud session the key is added on the way out, so none is kept here. On your own computer it is PERCH_KEY.
-  const key = process.env.PERCH_KEY || 'added-on-the-way-out'
   await fetch(`${base}/api/report`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },

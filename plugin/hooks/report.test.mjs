@@ -50,3 +50,14 @@ test('sending starts a turn, steps are spaced out, tasks are eggs, helpers come 
   r = next(r.notes, { hook_event_name: 'Stop' }, t + 22_000)
   assert.deepEqual([r.send, r.notes.state, r.notes.eggs], [true, 'done', 1])
 })
+
+test('it reports to your Perch by default, with the key from the Mac app, or the cloud adds it', async () => {
+  const { perchUrl, perchKey, PERCH_HOME } = await import('./report.mjs')
+  assert.equal(perchUrl({}), PERCH_HOME)
+  assert.equal(perchUrl({ PERCH_URL: 'https://example.test/' }), 'https://example.test')
+  assert.equal(perchUrl({ PERCH_URL: 'http://plain.test' }), null, 'never without https')
+  assert.equal(perchKey({ CLAUDE_CODE_REMOTE: 'true' }, () => { throw new Error('no file') }), 'added-on-the-way-out')
+  assert.equal(perchKey({}, () => 'abc123\n'), 'abc123')
+  assert.equal(perchKey({}, () => { throw new Error('no file') }), null, 'no key, nothing sent')
+  assert.equal(perchKey({ PERCH_KEY: 'k' }, () => 'other'), 'k')
+})

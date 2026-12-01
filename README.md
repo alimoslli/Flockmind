@@ -19,3 +19,16 @@ The first time, macOS asks you to allow it: System Settings, Privacy & Security,
 It needs no permissions. It reads the session files Claude Code already keeps in `~/.claude/projects`.
 
 Build it yourself on a Mac: `./mac/build.sh`
+
+## The Perch plug-in (Claude Code)
+
+Each chat tells Perch what it is doing: working, a finished task (an egg), a helper out, needs your OK, done.
+It never sends a message, a command, a path or a file's contents.
+
+- **Every chat at once:** add `perch-plugin.zip` (from Releases) at claude.ai → Customize → Plugins. New chats load it.
+- **On your Mac:** it reads the key you saved in Perch for Mac (gear, Live reports). It needs Node installed.
+- **Cloud chats:** the chat's environment needs a network secret for `perch-ali-b745.vercel.app` (the Perch key).
+  Without it, that environment can't reach Perch and the plug-in stays quiet.
+- A project with its own reporter (`.claude/hooks/perch-report.sh`) already reports, so the plug-in stays quiet there.
+
+Or from the terminal: `claude plugin marketplace add alimoslli/Perch` then `claude plugin install perch@perch`.
