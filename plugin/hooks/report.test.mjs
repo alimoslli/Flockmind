@@ -107,3 +107,16 @@ test('the chat\'s own task and its helpers\' jobs say what it is doing', async (
   r = next(r.notes, { hook_event_name: 'Stop' }, t + 7)
   assert.equal(r.notes.task, '')
 })
+
+test('helpers still out in the background keep the chat working after its turn ends', async () => {
+  const { next } = await import('./report.mjs')
+  let r = next({}, { hook_event_name: 'UserPromptSubmit' }, 9_000_000)
+  for (const d of ['One', 'Two', 'Three']) r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { description: d, run_in_background: true } }, 9_000_010)
+  r = next(r.notes, { hook_event_name: 'Stop' }, 9_000_020)
+  assert.deepEqual([r.notes.state, r.notes.helpers, r.notes.line], ['working', 3, '3 helpers still working'])
+  r = next(r.notes, { hook_event_name: 'SubagentStop' }, 9_000_030)
+  r = next(r.notes, { hook_event_name: 'SubagentStop' }, 9_000_040)
+  assert.deepEqual([r.notes.state, r.notes.helpers], ['working', 1])
+  r = next(r.notes, { hook_event_name: 'SubagentStop' }, 9_000_050)
+  assert.deepEqual([r.notes.state, r.notes.helpers, r.notes.eggs], ['done', 0, 3])
+})
