@@ -35,12 +35,18 @@ test('sending starts a turn, steps are spaced out, tasks are eggs, helpers come 
   r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { description: 'x' } }, t + 17_000)
   assert.deepEqual([r.send, r.notes.helpers], [true, 1])
   r = next(r.notes, { hook_event_name: 'SubagentStop' }, t + 18_000)
-  assert.deepEqual([r.send, r.notes.helpers], [true, 0])
+  assert.deepEqual([r.send, r.notes.helpers, r.notes.eggs], [true, 0, 1], 'a helper that finishes is an egg')
 
   r = next(r.notes, { hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '3', status: 'completed' } }, t + 19_000)
-  assert.deepEqual([r.send, r.notes.eggs], [true, 1])
+  assert.deepEqual([r.send, r.notes.eggs], [true, 2])
   r = next(r.notes, { hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '3', status: 'completed' } }, t + 19_500)
-  assert.deepEqual([r.send, r.notes.eggs], [false, 1], 'the same task is one egg')
+  assert.deepEqual([r.send, r.notes.eggs], [false, 2], 'the same task is one egg')
+  const todos = [{ content: 'Fix the sign', status: 'completed' }, { content: 'Ship it', status: 'pending' }]
+  r = next(r.notes, { hook_event_name: 'PostToolUse', tool_name: 'TodoWrite', tool_input: { todos } }, t + 19_600)
+  assert.deepEqual([r.send, r.notes.eggs, r.notes.total], [true, 3, 2])
+  r = next(r.notes, { hook_event_name: 'PostToolUse', tool_name: 'TodoWrite', tool_input: { todos } }, t + 19_700)
+  assert.deepEqual([r.send, r.notes.eggs], [false, 3], 'the same to-do is one egg')
+  assert.ok(!JSON.stringify(r.notes).includes('Fix the sign'), 'a to-do\'s words are never kept')
 
   r = next(r.notes, { hook_event_name: 'Notification', message: 'Claude needs your permission to use Bash' }, t + 20_000)
   assert.deepEqual([r.send, r.notes.state], [true, 'needs'])
@@ -48,7 +54,11 @@ test('sending starts a turn, steps are spaced out, tasks are eggs, helpers come 
   assert.equal(r.send, false)
 
   r = next(r.notes, { hook_event_name: 'Stop' }, t + 22_000)
-  assert.deepEqual([r.send, r.notes.state, r.notes.eggs], [true, 'done', 1])
+  assert.deepEqual([r.send, r.notes.state, r.notes.eggs], [true, 'done', 3])
+  r = next(r.notes, { hook_event_name: 'UserPromptSubmit' }, t + 23_000)
+  assert.deepEqual([r.notes.state, r.notes.eggs], ['working', 3], 'eggs stay for the day across messages')
+  r = next(r.notes, { hook_event_name: 'UserPromptSubmit' }, t + 2 * 86_400_000)
+  assert.equal(r.notes.eggs, 0, 'a new day starts with no eggs')
 })
 
 test('it reports to your Perch by default, with the key from the Mac app, or the cloud adds it', async () => {
@@ -60,4 +70,20 @@ test('it reports to your Perch by default, with the key from the Mac app, or the
   assert.equal(perchKey({}, () => 'abc123\n'), 'abc123')
   assert.equal(perchKey({}, () => { throw new Error('no file') }), null, 'no key, nothing sent')
   assert.equal(perchKey({ PERCH_KEY: 'k' }, () => 'other'), 'k')
+})
+
+test('the chat name comes from the chat record: your name for it first, else Claude\'s', async () => {
+  const { chatTitle } = await import('./report.mjs')
+  const { writeFileSync, mkdtempSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const f = join(mkdtempSync(join(tmpdir(), 'perch-')), 'chat.jsonl')
+  writeFileSync(f, [
+    JSON.stringify({ type: 'user', message: { content: 'my private words with a title" in them' } }),
+    JSON.stringify({ type: 'ai-title', aiTitle: 'Fix the login page' }),
+  ].join('\n'))
+  assert.equal(await chatTitle(f), 'Fix the login page')
+  writeFileSync(f, [JSON.stringify({ type: 'ai-title', aiTitle: 'Fix the login page' }), JSON.stringify({ type: 'custom-title', customTitle: 'LF COO' })].join('\n'))
+  assert.equal(await chatTitle(f), 'LF COO')
+  assert.equal(await chatTitle('/no/such/file'), '')
 })

@@ -53,6 +53,7 @@ module.exports = async (req, res) => {
       app: short(b.app, 40) || 'Claude Code',
       where: b.where === 'cloud' ? 'cloud' : 'computer',
       project: short(b.project, 60),
+      title: short(b.title, 60) || (before && before.title) || '',
       state: b.state,
       line: short(b.line, 100),
       eggs: count(b.eggs, 999),
