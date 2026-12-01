@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         flock.view.onFollowFront = { [weak self] in self?.follow(""); self?.flock.hide() }
         flock.view.onCenter = { [weak self] in self?.flock.hide(); self?.openCenter() }
         flock.view.onFixAccess = { [weak self] in self?.flock.hide(); self?.fixAccess() }
+        flock.view.onRename = { [weak self] id in self?.rename(id) }
         overlay.view.onCardButton = { [weak self] card in self?.pressed(card) }
         overlay.view.onMoved = { [weak self] origin in
             self?.overlay.edgeY = origin.y
@@ -112,7 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if self.overlay.view.tick % 4 == 0 { self.refreshBird() }
         })
         timers.append(Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.readAgents() })
-        timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.watchFront() })
+        timers.append(Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.watchFront() })
+        // Switching apps changes the bird at once, not on the next look.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.watchFront()
+        }
         timers.append(Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.fetchReports() })
         timers.append(Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.watchAway() })
         // Perch keeps itself up to date: soon after it opens, then every three hours.
@@ -122,6 +127,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.overlay.settle() }
         readAgents()
         fetchReports()
+        // Asked once: following the chat you're on needs the Mac's permission.
+        if watchScreen && !watcher.isAllowed && !defaults.bool(forKey: "askedAccess") {
+            defaults.set(true, forKey: "askedAccess")
+            watcher.ask()
+        }
     }
 
     // ---- Reading: Claude Code on this Mac ----
@@ -152,9 +162,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // ---- Reading: the chat on screen in every AI app ----
-    /// Watching the screen (which chat you have open) is optional and off unless you turn it on: it is the only part
-    /// that needs a Mac permission, and it costs the most. Everything else comes from the chats' own reports.
-    private var watchScreen: Bool { defaults.bool(forKey: "watchScreen") }
+    /// Watching the screen tells Perch only which chat you have open (never whether it is working). It is the only
+    /// part that needs a Mac permission; everything else comes from the chats' own reports.
+    /// On unless you turned it off: now that it only reads the open chat's address, it is light, and signed builds keep
+    /// the permission across updates.
+    private var watchScreen: Bool { defaults.object(forKey: "watchScreen") == nil ? true : defaults.bool(forKey: "watchScreen") }
 
     private func watchFront() {
         guard watchScreen, watcher.isAllowed, !isWatching else { return }
@@ -265,14 +277,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let title = seen[id]?.title ?? (!report.title.isEmpty ? report.title : (report.project.isEmpty ? "A Claude Code chat" : "A chat in \(report.project)"))
         let quiet = Date().timeIntervalSince(report.at)
         let state: AgentState
+        // Working: a step in the last minute and a half. Thinking: still on its turn but quiet (writing or thinking).
+        // A turn silent for fifteen minutes has stopped somewhere: idle. Done: its turn ended, your turn, for half an
+        // hour; then idle. Needs you: until it is answered (or an hour).
         switch report.state {
         case "needs": state = quiet < 3600 ? .needsYou : .resting
-        case "working": state = quiet < 1200 ? .working : .resting
-        default: state = quiet < 600 ? .finished : .resting
+        case "working": state = quiet < 90 ? .working : (quiet < 900 ? .thinking : .resting)
+        default: state = quiet < 1800 ? .finished : .resting
         }
         return Agent(id: id, title: title, project: report.project, state: state, step: report.line,
-                     lastActive: state == .working ? report.since : report.at, eggs: report.eggs, helpers: report.helpers,
-                     task: state == .working || state == .needsYou ? report.task : "", jobs: state == .working ? report.jobs : [])
+                     lastActive: state == .working || state == .thinking ? report.since : report.at, eggs: report.eggs, helpers: report.helpers,
+                     task: state == .working || state == .thinking || state == .needsYou ? report.task : "",
+                     jobs: state == .working || state == .thinking ? report.jobs : [])
     }
 
     /// A chat on screen, as an agent: thinking while it works, finished for ten minutes after, then resting.
@@ -288,8 +304,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return Agent(id: chat.key, title: title, project: chat.app, state: .resting, step: "", lastActive: now, eggs: 0, helpers: 0)
     }
 
+    /// Names you gave chats in the flock, by chat.
+    private var names: [String: String] {
+        get { defaults.dictionary(forKey: "names") as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: "names") }
+    }
+
     /// Every agent Perch knows about right now. An agent's own report wins over what Perch can guess from the screen.
     private var live: [Agent] {
+        let given = names
+        return everyAgent.map { agent in
+            var named = agent
+            if let name = given[agent.id], !name.isEmpty { named.title = name }
+            return named
+        }
+    }
+
+    private var everyAgent: [Agent] {
         let reported = remote.map { agent(for: $0) }
         var ids = Set(reported.map { $0.id })
         let chats = open.map { agent(for: $0) }.filter { ids.insert($0.id).inserted }
@@ -507,6 +538,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if flock.isShown { flock.hide(); return }
         refreshFlock()
         flock.show(beside: overlay.panel.frame)
+    }
+
+    /// Gives a chat the name you want it to have in Perch.
+    private func rename(_ id: String) {
+        guard let agent = live.first(where: { $0.id == id }) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Name this chat"
+        alert.informativeText = "This is the name Perch shows on the sign and in the flock."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = agent.title
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        var given = names
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        given[id] = name.isEmpty ? nil : String(name.prefix(40))
+        names = given
+        refreshBird()
+        refreshFlock()
     }
 
     private func follow(_ id: String) {

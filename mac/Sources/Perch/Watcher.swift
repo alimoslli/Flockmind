@@ -5,8 +5,11 @@ import ApplicationServices
 // With the Mac's Accessibility permission, Perch can see which app is in front and, for AI apps only,
 // the name of the open chat and whether it is working. For any other app it looks at nothing but the name.
 //
-// Two kinds of look. A slow one, every several seconds: the chat's name and the other chats in the side list.
-// A quick one, about once a second: the bottom of the window, to tell whether the agent is working.
+// The fast look, twice a second and at once when you switch apps: the window's name and the open page's name and
+// address, read straight from the page Perch found before. Switching chats changes the bird right away.
+// A slow look, only when the page changed or every thirty seconds: finds the page again and the side list.
+// Whether a chat is working is NOT read from the screen for Claude: Claude Code chats say it themselves (the Perch
+// plug-in). Only apps that can't report (ChatGPT and others) are judged from the screen, by their stop button.
 
 struct FrontChat {
     var app: String
@@ -48,8 +51,10 @@ final class FrontWatcher {
     private var lastTyped: [String: Int] = [:]
     private var typedChangedAt: [String: Date] = [:]
     private var sentAt: [String: Date] = [:]
-    /// The last slow look at each app, reused by the quick looks in between.
+    /// The last slow look at each app, reused by the fast looks in between.
     private var slow: [pid_t: (chat: FrontChat, at: Date, windowTitle: String)] = [:]
+    /// The page each app shows, found by the slow look, so the fast look can read its name and address directly.
+    private var pages: [pid_t: AXUIElement] = [:]
 
     var isAllowed: Bool { AXIsProcessTrusted() }
 
@@ -121,31 +126,63 @@ final class FrontWatcher {
         let window = found as! AXUIElement
         chat.windowTitle = text(window, kAXTitleAttribute as String)
 
-        // The slow look: at most every eight seconds, or at once when the window's name changes.
         let pid = app.processIdentifier
-        if let known = slow[pid], Date().timeIntervalSince(known.at) < 8, known.windowTitle == chat.windowTitle {
+        let reports = isClaude(name: name, bundleId: bundleId)
+
+        // The fast look: the page's own name and address, from the page found before.
+        var fresh = false
+        if let page = pages[pid] {
+            var value: AnyObject?
+            if AXUIElementCopyAttributeValue(page, kAXRoleAttribute as CFString, &value) == .success {
+                chat.pageTitle = text(page, kAXTitleAttribute as String)
+                chat.pagePath = path(page)
+                fresh = true
+            } else {
+                pages[pid] = nil
+            }
+        }
+        let known = slow[pid]
+        let samePage = fresh && known != nil && known!.chat.pagePath == chat.pagePath && known!.chat.pageTitle == chat.pageTitle
+        if samePage, let known = known, Date().timeIntervalSince(known.at) < 30, known.windowTitle == chat.windowTitle {
             chat.title = known.chat.title
             chat.key = known.chat.key
-            chat.pageTitle = known.chat.pageTitle
-            chat.pagePath = known.chat.pagePath
             chat.links = known.chat.links
             chat.listed = known.chat.listed
+        } else if fresh && !chat.pagePath.isEmpty && known?.windowTitle == chat.windowTitle && known.map({ Date().timeIntervalSince($0.at) < 30 }) == true {
+            // A different chat in the same window: name it from what the fast look read, no walk needed.
+            chat.links = known!.chat.links
+            identify(&chat, appName: name)
+            slow[pid] = (chat: chat, at: known!.at, windowTitle: chat.windowTitle)
         } else {
-            walk(window, into: &chat, budget: 0.7)
+            // The slow look: find the page (and the side list) again.
+            chat.pageTitle = ""
+            chat.pagePath = ""
+            var page: AXUIElement?
+            walk(window, into: &chat, budget: 0.7, page: &page)
+            if let page = page { pages[pid] = page }
             identify(&chat, appName: name)
             slow[pid] = (chat: chat, at: Date(), windowTitle: chat.windowTitle)
         }
 
-        // The quick look, every time.
-        var origin = CGPoint.zero
-        var size = CGSize.zero
-        if let value = attribute(window, kAXPositionAttribute as String) { AXValueGetValue(value as! AXValue, .cgPoint, &origin) }
-        if let value = attribute(window, kAXSizeAttribute as String) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
-        let frame = CGRect(origin: origin, size: size)
-        if frame.width > 200 && frame.height > 200 { probeBottom(element, frame: frame, into: &chat, budget: 0.35) }
-        judge(&chat)
+        // Claude's chats report what they are doing themselves, so the screen is never asked. Other apps: only the one
+        // in front, only its stop button or a line that says it is working.
+        if !reports && app.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier {
+            var origin = CGPoint.zero
+            var size = CGSize.zero
+            if let value = attribute(window, kAXPositionAttribute as String) { AXValueGetValue(value as! AXValue, .cgPoint, &origin) }
+            if let value = attribute(window, kAXSizeAttribute as String) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+            let frame = CGRect(origin: origin, size: size)
+            if frame.width > 200 && frame.height > 200 { probeBottom(element, frame: frame, into: &chat, budget: 0.25) }
+            judge(&chat)
+        }
         chat.tookMs = Int(Date().timeIntervalSince(started) * 1000)
         return chat
+    }
+
+    /// Claude's apps: their chats can report for themselves.
+    private func isClaude(name: String, bundleId: String) -> Bool {
+        let both = (name + " " + bundleId).lowercased()
+        return both.contains("claude") || both.contains("anthropic")
     }
 
     /// Works out the chat's name and key from what the slow look found.
@@ -204,7 +241,10 @@ final class FrontWatcher {
         }
         let sentLately = sentAt[chat.key].map { now.timeIntervalSince($0) < 8 } ?? false
         // 4. A stop button (found by the quick look).
-        chat.looksBusy = chat.hasStop || saysBusy || chat.isChanging || sentLately
+        // Only sure signs count: a stop button or a line that says it is working. Words changing on the page and the
+        // box emptying also happen when nothing is working (timers, a list loading), so they never decide it alone.
+        _ = sentLately
+        chat.looksBusy = chat.hasStop || saysBusy
     }
 
     /// "My chat - Claude" becomes "My chat".
@@ -218,7 +258,7 @@ final class FrontWatcher {
     }
 
     /// Walks the window top to bottom for the page it shows and the links beside it, within a time limit.
-    private func walk(_ root: AXUIElement, into chat: inout FrontChat, budget: TimeInterval) {
+    private func walk(_ root: AXUIElement, into chat: inout FrontChat, budget: TimeInterval, page: inout AXUIElement?) {
         var stack: [AXUIElement] = [root]
         var visited = 0
         let started = Date()
@@ -230,7 +270,8 @@ final class FrontWatcher {
                 let where_ = path(element)
                 if chat.pageTitle.isEmpty || (!where_.isEmpty && chat.pagePath.isEmpty) {
                     if !title.isEmpty { chat.pageTitle = title }
-                    if !where_.isEmpty { chat.pagePath = where_ }
+                    if !where_.isEmpty { chat.pagePath = where_; page = element }
+                    if page == nil { page = element }
                 }
             } else if role == "AXLink" && chat.links.count < 80 {
                 var name = label(element)

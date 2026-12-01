@@ -34,6 +34,8 @@ final class FlockView: NSView {
     /// Says why Perch can't tell which chat is open, with a fix ("" when all is well).
     var accessNote = ""
     var onFixAccess: (() -> Void)?
+    /// Right-click a chat to give it a name.
+    var onRename: ((String) -> Void)?
 
     static let width: CGFloat = 380
     static let rowHeight: CGFloat = 70
@@ -57,7 +59,7 @@ final class FlockView: NSView {
         let shown = Array(rows.prefix(maxRows))
         let groups = Set(shown.map { $0.section }).count
         let list = CGFloat(max(1, shown.count)) * rowHeight + CGFloat(groups) * sectionHeight
-        return headerHeight + list + (note ? 62 : 0) + 50
+        return headerHeight + list + (note ? 62 : 0) + 68
     }
 
     private func resize() {
@@ -74,6 +76,12 @@ final class FlockView: NSView {
     override func mouseExited(with event: NSEvent) { hover = nil; needsDisplay = true }
 
     override func mouseDown(with event: NSEvent) {}
+    override func rightMouseDown(with event: NSEvent) {}
+
+    override func rightMouseUp(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if let hit = rowRects.first(where: { $0.0.contains(p) }) { onRename?(hit.1) }
+    }
 
     override func mouseUp(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
@@ -192,6 +200,8 @@ final class FlockView: NSView {
 
         // Two quiet buttons at the bottom.
         let linkFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        ("Right-click a chat to name it" as NSString).draw(at: NSPoint(x: 16, y: bounds.height - 56),
+                                                           withAttributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: soft])
         let follow = "Show the busiest chat" as NSString
         let followW = ceil(follow.size(withAttributes: [.font: linkFont]).width)
         followRect = NSRect(x: 16, y: bounds.height - 38, width: followW, height: 24)
