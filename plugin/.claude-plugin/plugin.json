@@ -1,0 +1,6 @@
+{
+  "name": "perch",
+  "version": "0.1.0",
+  "description": "Tells Perch what this agent is doing: working, finished a task, sent a helper, needs you, done. Never sends what you or the agent wrote.",
+  "license": "MIT"
+}

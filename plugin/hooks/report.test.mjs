@@ -1,0 +1,52 @@
+// Run with: node --test plugin/hooks/report.test.mjs
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { clean, cloudId, next, stepLine } from './report.mjs'
+
+test('a step line is a name or a fixed phrase, never a path, a command or a message', () => {
+  assert.equal(stepLine('Read', { file_path: '/Users/me/secret-project/src/auth.ts' }), 'Reading auth.ts')
+  assert.equal(stepLine('Bash', { command: 'curl -H "Authorization: Bearer sk-live-abcdef123456" https://x.test', description: 'Run the tests' }), 'Run the tests')
+  assert.equal(stepLine('Bash', { command: 'rm -rf build' }), 'Running a command')
+  assert.equal(stepLine('mcp__Gmail__send_message', { body: 'private words' }), 'Using Gmail')
+  assert.equal(stepLine('SomethingNew', { text: 'private words' }), 'Working')
+})
+
+test('a description is cleaned of links, emails, keys and long numbers', () => {
+  const line = clean('Email bob@example.com the link https://a.test/x?token=1 with key sk-live-abcdef123456 and card 4111111111111111')
+  assert.ok(!/example\.com|a\.test|abcdef|4111/.test(line), line)
+  assert.ok(line.length <= 80)
+})
+
+test('a cloud session reports under its own session id', () => {
+  assert.equal(cloudId({ CLAUDE_CODE_REMOTE_SDK_URL: 'https://api.anthropic.com/v1/code/sessions/cse_01AbCdEfGhIjKl' }), 'session_01AbCdEfGhIjKl')
+  assert.equal(cloudId({}), null)
+})
+
+test('sending starts a turn, steps are spaced out, tasks are eggs, helpers come and go, done ends it', () => {
+  let t = 1_000_000
+  let r = next({}, { hook_event_name: 'UserPromptSubmit' }, t)
+  assert.deepEqual([r.send, r.notes.state, r.notes.line], [true, 'working', 'On it'])
+
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/a/b.ts' } }, t + 1000)
+  assert.equal(r.send, false, 'a step right after a report waits')
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: '/a/c.ts' } }, t + 16_000)
+  assert.deepEqual([r.send, r.notes.line], [true, 'Changing c.ts'])
+
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { description: 'x' } }, t + 17_000)
+  assert.deepEqual([r.send, r.notes.helpers], [true, 1])
+  r = next(r.notes, { hook_event_name: 'SubagentStop' }, t + 18_000)
+  assert.deepEqual([r.send, r.notes.helpers], [true, 0])
+
+  r = next(r.notes, { hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '3', status: 'completed' } }, t + 19_000)
+  assert.deepEqual([r.send, r.notes.eggs], [true, 1])
+  r = next(r.notes, { hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '3', status: 'completed' } }, t + 19_500)
+  assert.deepEqual([r.send, r.notes.eggs], [false, 1], 'the same task is one egg')
+
+  r = next(r.notes, { hook_event_name: 'Notification', message: 'Claude needs your permission to use Bash' }, t + 20_000)
+  assert.deepEqual([r.send, r.notes.state], [true, 'needs'])
+  r = next(r.notes, { hook_event_name: 'Notification', message: 'Claude is waiting for your input' }, t + 21_000)
+  assert.equal(r.send, false)
+
+  r = next(r.notes, { hook_event_name: 'Stop' }, t + 22_000)
+  assert.deepEqual([r.send, r.notes.state, r.notes.eggs], [true, 'done', 1])
+})
