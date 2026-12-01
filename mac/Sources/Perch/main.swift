@@ -48,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var otherStates: [String: AgentState] = [:]
     private var news = ""
     private var newsUntil = Date.distantPast
+    /// When the bird last turned to a different agent: it says that agent's name for a moment, then only what it is doing.
+    private var turnedAt = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -126,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         // It was working and now it isn't: it finished. Said once, whichever chat you are in.
                         self.doneAt[chat.key] = now
                         if chat.key != self.focusId {
-                            self.news = "\(self.seen[chat.key]?.title ?? chat.title) is done. Your turn!"
+                            self.news = "\(String((self.seen[chat.key]?.title ?? chat.title).prefix(16))) is done!"
                             self.newsUntil = now.addingTimeInterval(10)
                         }
                     }
@@ -201,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "App: \(chat.app) (\(chat.bundleId))",
             "Chat name Perch chose: \(chat.title.isEmpty ? "none" : chat.title)",
             "Looks busy: \(chat.looksBusy ? "yes" : "no")  Stop button: \(chat.hasStop ? "yes" : "no")  Words changing: \(chat.isChanging ? "yes" : "no")",
+            "Letters in the box you type in: \(chat.typed)  Each look takes: \(chat.tookMs) ms",
             "Window name: \(chat.windowTitle)",
             "Page name: \(chat.pageTitle)",
             "Page address: \(chat.pagePath)",
@@ -260,7 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let was = before, agent.id != focusId else { continue }
             let wasBusy = was == .working || was == .thinking
             if wasBusy && agent.state == .finished {
-                news = "\(agent.title) just finished."
+                news = "\(String(agent.title.prefix(16))) is done!"
                 newsUntil = Date().addingTimeInterval(8)
             }
         }
@@ -278,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             focusId = agent.id
             lastEggs = agent.eggs
             lastState = agent.state
+            turnedAt = now
             // A different agent: its clocks start from what is known about it, not from the last one's.
             thinkingSince = agent.state == .thinking ? agent.lastActive : now
             finishedAt = agent.lastActive
@@ -302,26 +306,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // A long think is never one still picture: the bird goes round a few things to do.
             let waited = now.timeIntervalSince(thinkingSince)
             let round: [(Mood, String)] = [
-                (.thinking, "Thinking it over"), (.peck, "Found a snack while we wait."), (.hum, "Humming a little tune."),
-                (.thinking, "Still thinking it over."), (.playCatch, "Playing catch with a seed."), (.stretch, "Quick stretch. Still on it."),
-                (.longWait, "This is a big one. Hang on."),
+                (.thinking, "Thinking"), (.peck, "Snack break"), (.hum, "Humming a tune"),
+                (.thinking, "Still thinking"), (.playCatch, "Playing catch"), (.stretch, "Quick stretch"),
+                (.longWait, "Big one. Hang on."),
             ]
             let pick = round[Int(waited / 9) % round.count]
             show.mood = pick.0
             let minutes = Int(waited / 60)
-            show.line = minutes >= 1 ? "\(pick.1) \(minutes) \(minutes == 1 ? "minute" : "minutes") so far." : pick.1
+            // Every other turn of the round it says how long it has been instead.
+            show.line = minutes >= 1 && Int(waited / 9) % 2 == 1 ? "\(minutes) \(minutes == 1 ? "minute" : "minutes") so far" : pick.1
         case .finished:
             let since = now.timeIntervalSince(finishedAt)
-            if since < 25 { show.mood = .done; show.line = agent.eggs > 0 ? "All done. Your turn!" : "Done. Your turn!" }
-            else if since < 205 { show.mood = .waiting; show.line = "Waiting for you." }
-            else { show.mood = .asleep; show.line = "Dozed off waiting for you." }
+            if since < 25 { show.mood = .done; show.line = "Done. Your turn!" }
+            else if since < 205 { show.mood = .waiting; show.line = "Waiting for you" }
+            else { show.mood = .asleep; show.line = "" }
         case .resting:
             // The chat you have open and that is quiet: the bird is awake and says which chat it is.
-            if isOpenChat { show.mood = .idle; show.line = agent.title } else { show.mood = .asleep }
+            if isOpenChat { show.mood = .idle } else { show.mood = .asleep }
         }
         if now < onItUntil { show.mood = .onIt; show.line = "On it!" }
         if now < eggUntil && isBusy { show.mood = .egg; show.line = "Laid an egg!" }
-        if !show.line.isEmpty && show.line != agent.title && (live.count > 1 || isOpenChat) { show.line = "\(agent.title): \(show.line)" }
+        // A short line only: what is happening. The agent's name shows for three seconds when the bird turns to it.
+        if now.timeIntervalSince(turnedAt) < 3 && now >= onItUntil { show.line = String(agent.title.prefix(26)) }
         if now < newsUntil { show.line = news }
         overlay.view.show = show
 

@@ -28,7 +28,8 @@ final class BirdView: NSView {
 
     static let unit: CGFloat = 3
     static let bubbleHeight: CGFloat = 30
-    static let size = NSSize(width: 300, height: CGFloat(sceneHeight) * unit + bubbleHeight)
+    // Small on purpose: the bird, a few eggs, and a short line. It should never be in the way.
+    static let size = NSSize(width: 190, height: CGFloat(sceneHeight) * unit + bubbleHeight)
 
     private var dragFrom: NSPoint?
     private var windowFrom = NSPoint.zero
@@ -71,7 +72,7 @@ final class BirdView: NSView {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+            .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
             .foregroundColor: NSColor(srgbRed: 0.16, green: 0.13, blue: 0.06, alpha: 1),
             .paragraphStyle: style,
         ]
