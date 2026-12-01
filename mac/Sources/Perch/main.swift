@@ -109,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let read = read {
                     self.front = read.isAIApp ? read : nil
                     self.lastFrontApp = read.app
-                    if read.isAIApp, !read.title.isEmpty { self.remember(read) }
+                    if read.isAIApp, !read.key.isEmpty { self.remember(read) }
                 }
                 self.refreshBird()
                 self.pushCenter()
@@ -117,10 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func chatId(_ chat: FrontChat) -> String { "front:\(chat.app):\(chat.title)" }
+    private func chatId(_ chat: FrontChat) -> String { chat.key }
 
     private func remember(_ chat: FrontChat) {
-        seen[chatId(chat)] = SeenChat(title: chat.title, app: chat.app, lastSeen: Date())
+        seen[chatId(chat)] = SeenChat(title: chat.title.isEmpty ? "A chat in \(chat.app)" : chat.title, app: chat.app, lastSeen: Date())
         if seen.count > 40, let oldest = seen.min(by: { $0.value.lastSeen < $1.value.lastSeen }) { seen[oldest.key] = nil }
         var stored: [String: [String: Any]] = [:]
         for (id, chat) in seen { stored[id] = ["title": chat.title, "app": chat.app, "lastSeen": chat.lastSeen.timeIntervalSince1970] }
@@ -129,7 +129,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func loadSeen() {
         guard let stored = defaults.dictionary(forKey: "seenChats") as? [String: [String: Any]] else { return }
-        let cutoff = Date().addingTimeInterval(-30 * 86_400)
+        // A chat you have not opened for a week was a passing thing: it is forgotten.
+        let cutoff = Date().addingTimeInterval(-7 * 86_400)
         for (id, raw) in stored {
             guard let title = raw["title"] as? String, let app = raw["app"] as? String, let at = raw["lastSeen"] as? Double else { continue }
             let when = Date(timeIntervalSince1970: at)
@@ -137,12 +138,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Everything Perch can read from the app in front, as text, for checking by eye.
+    /// What Perch read from the app in front, as text, for checking by eye.
     private func seenReport() -> String {
         guard let chat = front else { return "No AI app is in front. The app in front is \(lastFrontApp.isEmpty ? "not known yet" : lastFrontApp)." }
-        var lines = ["App: \(chat.app) (\(chat.bundleId))", "Chat: \(chat.title.isEmpty ? "no name found" : chat.title)", "Looks busy: \(chat.looksBusy ? "yes" : "no")", "Text Perch can read (\(chat.texts.count)):"]
-        lines.append(contentsOf: chat.texts.map { "- " + $0 })
+        var lines = [
+            "App: \(chat.app) (\(chat.bundleId))",
+            "Chat name Perch chose: \(chat.title.isEmpty ? "none" : chat.title)",
+            "Looks busy: \(chat.looksBusy ? "yes" : "no")  Stop button: \(chat.hasStop ? "yes" : "no")",
+            "Window name: \(chat.windowTitle)",
+            "Page name: \(chat.pageTitle)",
+            "Page address: \(chat.pagePath)",
+            "Links (\(chat.links.count)):",
+        ]
+        lines.append(contentsOf: chat.links.prefix(14).map { "- \($0.title.prefix(34)) > \($0.path.prefix(26))" })
+        lines.append("Bottom of the window (\(chat.bottom.count)):")
+        lines.append(contentsOf: chat.bottom.prefix(16).map { "- " + String($0.prefix(60)) })
         return lines.joined(separator: "\n")
+    }
+
+    /// Forgets a chat and gives its bird back.
+    private func forget(_ id: String) {
+        seen[id] = nil
+        var stored = defaults.dictionary(forKey: "seenChats") ?? [:]
+        stored[id] = nil
+        defaults.set(stored, forKey: "seenChats")
+        var given = birds
+        given[id] = nil
+        birds = given
+        if front.map({ chatId($0) }) == id { front = nil }
     }
 
     // ---- One bird each: an agent keeps its bird, and no two share one until the kinds run out ----
@@ -164,10 +187,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The agent the bird stands for: the chat you have open, else the busiest one on this Mac.
     private var focus: Agent? {
-        if let chat = front, !chat.title.isEmpty {
+        if let chat = front, !chat.key.isEmpty {
             let name = chat.title.lowercased()
-            if let known = agents.first(where: { !$0.title.isEmpty && (name.contains($0.title.lowercased()) || $0.title.lowercased().contains(name)) }) { return known }
-            return Agent(id: chatId(chat), title: chat.title, project: chat.app, state: chat.looksBusy ? .thinking : .resting, step: "", lastActive: Date(), eggs: 0, helpers: 0)
+            if !name.isEmpty, let known = agents.first(where: { !$0.title.isEmpty && (name.contains($0.title.lowercased()) || $0.title.lowercased().contains(name)) }) { return known }
+            return Agent(id: chatId(chat), title: seen[chatId(chat)]?.title ?? chat.title, project: chat.app, state: chat.looksBusy ? .thinking : .resting, step: "", lastActive: Date(), eggs: 0, helpers: 0)
         }
         let rank: (AgentState) -> Int = { state in
             switch state { case .working: return 0; case .thinking: return 1; case .finished: return 2; case .resting: return 3 }
@@ -276,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rows.append(row)
             listed.insert(agent.title.lowercased())
         }
-        let openId = front.map { chatId($0) }
+        let openId = front.flatMap { $0.key.isEmpty ? nil : chatId($0) }
         for (id, chat) in seen.sorted(by: { $0.value.lastSeen > $1.value.lastSeen }) where !listed.contains(chat.title.lowercased()) {
             let isOpen = id == openId
             let busy = isOpen && (front?.looksBusy ?? false)
@@ -289,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else { row["post_turn_summary"] = ["recent_action": isOpen ? "This is the chat you have open" : "Perch only sees a chat while it is open"] }
             rows.append(row)
         }
-        center.push(["agents": rows, "info": ["access": watcher.isAllowed, "place": overlay.place.rawValue, "front": front?.title ?? ""]])
+        center.push(["agents": rows, "info": ["access": watcher.isAllowed, "place": overlay.place.rawValue, "front": front?.title ?? "", "report": String(seenReport().prefix(3000))]])
     }
 
     private func handle(_ message: [String: Any]) {
@@ -310,6 +333,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let raw = message["place"] as? String, let place = Place(rawValue: raw) { setPlace(place) }
         case "access":
             watcher.ask()
+        case "forget":
+            if let id = message["id"] as? String { forget(id); refreshBird(); pushCenter() }
         case "copySeen":
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(seenReport(), forType: .string)
