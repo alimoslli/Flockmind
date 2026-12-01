@@ -541,6 +541,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             remote = []
             fetchReports()
             pushCenter()
+        case "pasteKey":
+            // The key you copied, saved straight from the clipboard (no typing, no Cmd+V).
+            let copied = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !copied.isEmpty, copied.count <= 200, !copied.contains(" ") else { NSSound.beep(); return }
+            reports.saveKey(copied)
+            remote = []
+            fetchReports()
+            pushCenter()
         case "forget":
             if let id = message["id"] as? String { forget(id); refreshBird(); pushCenter() }
         case "copySeen":
@@ -655,6 +663,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "Quit Perch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appItem.submenu = appMenu
+        // Without an Edit menu a Mac app can't paste (Cmd+V just beeps), so the key box needs this one.
+        let editItem = NSMenuItem()
+        main.addItem(editItem)
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(redo)
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editItem.submenu = edit
         NSApp.mainMenu = main
     }
 

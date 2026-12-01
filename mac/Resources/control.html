@@ -721,7 +721,14 @@ h1, h2, h3, p { margin: 0; }
   function render() {
     actors = [];
     const keepY = window.scrollY;
+    // The page redraws when new reports come in. Whatever you were typing (and where the cursor was) survives it.
+    const typing = [...root.querySelectorAll('input[id], textarea[id]')].map(el => ({ id: el.id, value: el.value, focused: el === document.activeElement, a: el.selectionStart, b: el.selectionEnd }));
     root.replaceChildren(...(S.view === 'welcome' ? welcome() : S.view === 'agent' ? agentView() : flockView()));
+    for (const t of typing) {
+      const el = document.getElementById(t.id); if (!el) continue;
+      el.value = t.value;
+      if (t.focused) { el.focus(); try { el.setSelectionRange(t.a, t.b); } catch {} }
+    }
     window.scrollTo(0, keepY);
   }
   const brand = () => h('div', { class: 'brand' }, (() => { const c = document.createElement('canvas'); c.width = 16; c.height = 20; c.className = 'px'; c.style.cssText = 'width:26px;height:32px'; const x = c.getContext('2d'); const g = SPECIES.chicken; g.grid.forEach((r, y) => [...r].forEach((ch, i) => { if (ch !== '.') { x.fillStyle = g.pal[ch]; x.fillRect(i, y, 1, 1); } })); g.eyes.forEach(([ex, ey]) => { x.fillStyle = EYE; x.fillRect(ex, ey, 2, 2); }); c.setAttribute('aria-hidden', 'true'); return c; })(), 'Perch');
@@ -841,10 +848,11 @@ h1, h2, h3, p { margin: 0; }
   function settings() {
     if (NATIVE) {
       const info = S.info || {};
-      const keyBox = h('input', { type: 'password', id: 'perch-key', placeholder: info.hasKey ? 'Key saved. Paste a new one to change it' : 'Paste your Perch key', autocomplete: 'off', style: 'flex:1;min-width:12rem;font:inherit;padding:.45rem .6rem;border-radius:10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink)' });
+      const keyBox = h('input', { type: 'password', id: 'perch-key', placeholder: info.hasKey ? 'Key saved. Paste a new one to change it' : 'Paste your Perch key', autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter' && e.target.value.trim()) { tell({ type: 'key', key: e.target.value.trim() }); e.target.value = ''; } }, style: 'flex:1;min-width:12rem;font:inherit;padding:.45rem .6rem;border-radius:10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink)' });
       return h('section', { class: 'sheet' }, h('h2', {}, 'Settings'),
         h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Live reports'), h('span', {}, info.reports || 'No Perch key yet.')),
-          h('span', { style: 'display:flex;gap:.4rem;flex-wrap:wrap;flex:1;justify-content:flex-end' }, keyBox, h('button', { class: 'btn small', onclick: () => { if (keyBox.value.trim()) { tell({ type: 'key', key: keyBox.value.trim() }); keyBox.value = ''; } } }, 'Save'))),
+          h('span', { style: 'display:flex;gap:.4rem;flex-wrap:wrap;flex:1;justify-content:flex-end' }, keyBox, h('button', { class: 'btn small', onclick: () => { if (keyBox.value.trim()) { tell({ type: 'key', key: keyBox.value.trim() }); keyBox.value = ''; } } }, 'Save'),
+            h('button', { class: 'btn ghost small', title: 'Copy the key first, then click here', onclick: () => tell({ type: 'pasteKey' }) }, 'Paste my key'))),
         h('div', { class: 'set' }, h('div', {}, h('b', {}, 'The bird'), h('span', {}, 'It sits on a branch at the right edge of your screen. Drag it up or down.')), seg([['pinned', 'Shown'], ['hidden', 'Hidden']], info.place === 'hidden' ? 'hidden' : 'pinned', v => { tell({ type: 'place', place: v }); if (S.info) S.info.place = v; render(); })),
         h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Bird size'), h('span', {}, 'Small takes less room.')), seg([['small', 'Small'], ['normal', 'Normal']], info.size || 'normal', v => { tell({ type: 'size', size: v }); if (S.info) S.info.size = v; render(); })),
         h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Motion'), h('span', {}, 'Still keeps one picture per mood in this window.')), seg([['lively', 'Lively'], ['calm', 'Calm'], ['still', 'Still']], prefs.motion, v => setPref('motion', v))),
