@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.pin = NSPoint(x: defaults.double(forKey: "pinX"), y: defaults.double(forKey: "pinY"))
         }
         // Older versions had other places for the bird: anything unknown is now "pinned".
+        overlay.setUnit(defaults.string(forKey: "size") == "normal" ? 3 : 2)
         overlay.place = Place(rawValue: defaults.string(forKey: "place") ?? "") ?? .pinned
         overlay.view.onClick = { [weak self] in self?.showBirdMenu() }
         overlay.view.onMoved = { [weak self] origin in
@@ -458,7 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else { row["post_turn_summary"] = ["recent_action": onScreen != nil ? "On screen and quiet" : "Not on screen right now"] }
             rows.append(row)
         }
-        center.push(["agents": rows, "info": ["access": watcher.isAllowed, "place": overlay.place.rawValue, "front": front?.title ?? "", "report": String(seenReport().prefix(3000)), "reports": reports.status, "hasKey": !reports.key.isEmpty]])
+        center.push(["agents": rows, "info": ["access": watcher.isAllowed, "place": overlay.place.rawValue, "front": front?.title ?? "", "report": String(seenReport().prefix(3000)), "reports": reports.status, "hasKey": !reports.key.isEmpty, "size": defaults.string(forKey: "size") == "normal" ? "normal" : "small"]])
     }
 
     private func handle(_ message: [String: Any]) {
@@ -479,6 +480,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let raw = message["place"] as? String, let place = Place(rawValue: raw) { setPlace(place) }
         case "access":
             watcher.ask()
+        case "size":
+            let size = (message["size"] as? String) == "normal" ? "normal" : "small"
+            defaults.set(size, forKey: "size")
+            overlay.setUnit(size == "normal" ? 3 : 2)
+            pushCenter()
         case "key":
             reports.saveKey(message["key"] as? String ?? "")
             remote = []

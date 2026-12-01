@@ -26,10 +26,11 @@ final class BirdView: NSView {
     /// Called when you let go after dragging the bird, with where its window now is.
     var onMoved: ((NSPoint) -> Void)?
 
-    static let unit: CGFloat = 3
-    static let bubbleHeight: CGFloat = 30
+    /// How big one square of the bird is drawn: 2 is small, 3 is normal.
+    static var unit: CGFloat = 2
+    static let bubbleHeight: CGFloat = 26
     // Small on purpose: the bird, a few eggs, and a short line. It should never be in the way.
-    static let size = NSSize(width: 190, height: CGFloat(sceneHeight) * unit + bubbleHeight)
+    static var size: NSSize { NSSize(width: max(150, 63 * unit), height: CGFloat(sceneHeight) * unit + bubbleHeight) }
 
     private var dragFrom: NSPoint?
     private var windowFrom = NSPoint.zero
@@ -79,7 +80,7 @@ final class BirdView: NSView {
         let text = show.line as NSString
         let wanted = text.size(withAttributes: attributes)
         let width = min(bounds.width - 4, ceil(wanted.width) + 16)
-        let box = NSRect(x: 2, y: 3, width: width, height: 22)
+        let box = NSRect(x: 2, y: 2, width: width, height: 21)
         let bubble = NSBezierPath(roundedRect: box, xRadius: 7, yRadius: 7)
         NSColor(srgbRed: 1, green: 0.99, blue: 0.96, alpha: 0.97).setFill()
         bubble.fill()
@@ -122,6 +123,15 @@ final class Overlay {
         panel.ignoresMouseEvents = place == .cursor
         hasSpot = false
         if place == .pinned { panel.setFrameOrigin(pinnedSpot()) }
+    }
+
+    /// Makes the bird small (2) or normal (3). It stays where it is.
+    func setUnit(_ unit: CGFloat) {
+        BirdView.unit = unit
+        panel.setContentSize(BirdView.size)
+        view.frame = NSRect(origin: .zero, size: BirdView.size)
+        view.needsDisplay = true
+        apply()
     }
 
     /// The pinned place, pulled back onto a screen if that screen is gone.
