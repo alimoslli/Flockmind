@@ -1,37 +1,57 @@
 import AppKit
 
-// The bird on your screen: a small see-through window on top of everything.
-// Pinned, it stays where you drag it and a click opens the control center.
-// Following the cursor, clicks pass through it.
+// The chicken on your screen: a small see-through window on top of everything, at the right edge.
+// Most of the time it is just the bird on its branch, with two or three words on a sign while an agent works.
+// A card hangs under the branch for three things only: an agent needs your OK, an agent finished,
+// and what happened while you were away. Then the card goes and it is just the bird again.
 
 enum Place: String {
-    case pinned, cursor, hidden
+    case pinned, hidden
+}
+
+/// A card under the branch.
+struct Card {
+    enum Kind { case needs, done, away }
+    var kind: Kind
+    /// The agent it is about ("" for the away card).
+    var agentId: String
+    /// A tiny bird beside the title, or none.
+    var bird: String?
+    var title: String
+    var lines: [(bird: String?, text: String)]
+    var button: String
+    /// When it folds away by itself; nil means it stays until dealt with.
+    var until: Date?
 }
 
 /// What the bird shows right now.
 struct BirdShow {
     var kind = "chicken"
     var mood: Mood = .asleep
-    var line = ""
+    /// Two or three words on the sign. Empty means no sign.
+    var sign = ""
     var eggs = 0
     var helpers = 0
-    /// Other agents that are busy right now, as small birds of their own kind.
-    var friends: [String] = []
+    var card: Card?
 }
 
 final class BirdView: NSView {
     var show = BirdShow() { didSet { needsDisplay = true } }
     var tick = 0 { didSet { needsDisplay = true } }
-    var onClick: (() -> Void)?
-    /// Called when you let go after dragging the bird, with where its window now is.
+    /// The bird was clicked.
+    var onBird: (() -> Void)?
+    /// A card's button was clicked.
+    var onCardButton: ((Card) -> Void)?
+    /// You let go after dragging it up or down, with where its window now is.
     var onMoved: ((NSPoint) -> Void)?
 
     /// How big one square of the bird is drawn: 2 is small, 3 is normal.
-    static var unit: CGFloat = 2
-    static let bubbleHeight: CGFloat = 26
-    // Small on purpose: the bird, a few eggs, and a short line. It should never be in the way.
-    static var size: NSSize { NSSize(width: max(150, 63 * unit), height: CGFloat(sceneHeight) * unit + bubbleHeight) }
+    static var unit: CGFloat = 3
+    static let cardWidth: CGFloat = 216
+    static var birdHeight: CGFloat { CGFloat(sceneHeight) * unit }
+    static var size: NSSize { NSSize(width: 236, height: birdHeight + 190) }
 
+    private var buttonRect = NSRect.zero
     private var dragFrom: NSPoint?
     private var windowFrom = NSPoint.zero
     private var didDrag = false
@@ -46,48 +66,153 @@ final class BirdView: NSView {
         didDrag = false
     }
 
+    // It slides up and down the edge of the screen, never away from it.
     override func mouseDragged(with event: NSEvent) {
         guard let from = dragFrom else { return }
         let now = NSEvent.mouseLocation
-        if abs(now.x - from.x) + abs(now.y - from.y) > 4 { didDrag = true }
-        if didDrag { window?.setFrameOrigin(NSPoint(x: windowFrom.x + now.x - from.x, y: windowFrom.y + now.y - from.y)) }
+        if abs(now.y - from.y) > 4 { didDrag = true }
+        if didDrag { window?.setFrameOrigin(NSPoint(x: windowFrom.x, y: windowFrom.y + now.y - from.y)) }
     }
 
     override func mouseUp(with event: NSEvent) {
-        if didDrag, let origin = window?.frame.origin { onMoved?(origin) } else { onClick?() }
-        dragFrom = nil
+        defer { dragFrom = nil }
+        if didDrag {
+            if let origin = window?.frame.origin { onMoved?(origin) }
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        if let card = show.card, buttonRect.contains(point) { onCardButton?(card) } else if point.y < BirdView.birdHeight + 12 { onBird?() }
     }
+
+    private let wood = hexColor("#8a5a34")
+    private let woodDark = hexColor("#5c3b22")
+    private let woodInk = hexColor("#fff3df")
+    private let paper = hexColor("#fffdf5")
+    private let paperInk = hexColor("#2a2010")
+    private let amber = hexColor("#e8922a")
+    private let green = hexColor("#2f8a5b")
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
+        let unit = BirdView.unit
+        let birdHeight = BirdView.birdHeight
+        buttonRect = .zero
+
+        // The bird, its eggs and its helpers.
         ctx.setShouldAntialias(false)
+        drawScene(ctx, unit: unit, kind: show.kind, mood: show.mood, tick: tick, eggs: show.eggs, helpers: show.helpers, friends: [])
 
-        ctx.saveGState()
-        ctx.translateBy(x: 0, y: BirdView.bubbleHeight)
-        drawScene(ctx, unit: BirdView.unit, kind: show.kind, mood: show.mood, tick: tick, eggs: show.eggs, helpers: show.helpers, friends: show.friends)
-        ctx.restoreGState()
-
-        guard !show.line.isEmpty else { return }
+        // A ring round the bird for the two moments that matter: amber and blinking when an agent needs you, green when one is done.
         ctx.setShouldAntialias(true)
+        if let card = show.card, card.kind != .away {
+            let blinkOff = card.kind == .needs && tick % 6 >= 3
+            if !blinkOff {
+                let ring = NSBezierPath(roundedRect: NSRect(x: 3 * unit, y: 5 * unit, width: 20 * unit, height: 24 * unit), xRadius: 8, yRadius: 8)
+                (card.kind == .needs ? amber : green).setStroke()
+                ring.lineWidth = 3
+                ring.stroke()
+            }
+        }
+
+        // The branch, out from the edge of the screen.
+        let branchTop = birdHeight - 2 * unit
+        woodDark.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 0, y: branchTop, width: bounds.width + 8, height: 11), xRadius: 5, yRadius: 5).fill()
+        wood.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 3, y: branchTop + 1, width: bounds.width + 8, height: 6), xRadius: 3, yRadius: 3).fill()
+
+        let hangTop = branchTop + 11
+        if let card = show.card {
+            drawRopes(from: hangTop)
+            drawCard(card, top: hangTop + 10)
+        } else if !show.sign.isEmpty {
+            drawRopes(from: hangTop)
+            drawSign(show.sign, top: hangTop + 10)
+        }
+    }
+
+    private func drawRopes(from top: CGFloat) {
+        woodDark.setFill()
+        NSRect(x: 26, y: top, width: 2, height: 10).fill()
+        NSRect(x: 74, y: top, width: 2, height: 10).fill()
+    }
+
+    private func drawSign(_ words: String, top: CGFloat) {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
-            .foregroundColor: NSColor(srgbRed: 0.16, green: 0.13, blue: 0.06, alpha: 1),
-            .paragraphStyle: style,
-        ]
-        let text = show.line as NSString
-        let wanted = text.size(withAttributes: attributes)
-        let width = min(bounds.width - 4, ceil(wanted.width) + 16)
-        let box = NSRect(x: 2, y: 2, width: width, height: 21)
-        let bubble = NSBezierPath(roundedRect: box, xRadius: 7, yRadius: 7)
-        NSColor(srgbRed: 1, green: 0.99, blue: 0.96, alpha: 0.97).setFill()
-        bubble.fill()
-        outlineColor.setStroke()
-        bubble.lineWidth = 1.5
-        bubble.stroke()
-        text.draw(in: box.insetBy(dx: 8, dy: 3), withAttributes: attributes)
+        style.alignment = .center
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: woodInk, .paragraphStyle: style]
+        let text = words as NSString
+        let width = min(BirdView.cardWidth, max(86, ceil(text.size(withAttributes: attributes).width) + 20))
+        let box = NSRect(x: 12, y: top, width: width, height: 24)
+        woodDark.setFill()
+        NSBezierPath(roundedRect: box.offsetBy(dx: 0, dy: 2), xRadius: 4, yRadius: 4).fill()
+        wood.setFill()
+        let plank = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
+        plank.fill()
+        woodDark.setStroke()
+        plank.lineWidth = 2
+        plank.stroke()
+        text.draw(in: box.insetBy(dx: 8, dy: 4), withAttributes: attributes)
+    }
+
+    private func drawCard(_ card: Card, top: CGFloat) {
+        let titleFont = NSFont.systemFont(ofSize: 12.5, weight: .bold)
+        let lineFont = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let ink: [NSAttributedString.Key: Any] = [.foregroundColor: paperInk, .paragraphStyle: style]
+        let lines = card.lines.prefix(3)
+        let height = 12 + 20 + CGFloat(lines.count) * 19 + 6 + 28 + (card.until == nil ? 10 : 16)
+        let box = NSRect(x: 12, y: top, width: BirdView.cardWidth, height: height)
+        let edge = card.kind == .needs ? amber : outlineColor
+
+        edge.setFill()
+        NSBezierPath(roundedRect: box.offsetBy(dx: 0, dy: 3), xRadius: 8, yRadius: 8).fill()
+        paper.setFill()
+        let sheet = NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8)
+        sheet.fill()
+        edge.setStroke()
+        sheet.lineWidth = 2
+        sheet.stroke()
+
+        // Title, with the agent's own bird beside it.
+        var x = box.minX + 10
+        var y = box.minY + 10
+        if let bird = card.bird {
+            birdImage(kind: bird, height: 20).draw(in: NSRect(x: x, y: y - 1, width: 16, height: 20), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            x += 21
+        }
+        (card.title as NSString).draw(in: NSRect(x: x, y: y, width: box.maxX - 10 - x, height: 18), withAttributes: ink.merging([.font: titleFont]) { $1 })
+        y += 22
+
+        for line in lines {
+            var lineX = box.minX + 10
+            if let bird = line.bird {
+                birdImage(kind: bird, height: 16).draw(in: NSRect(x: lineX, y: y, width: 13, height: 16), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                lineX += 18
+            }
+            (line.text as NSString).draw(in: NSRect(x: lineX, y: y, width: box.maxX - 10 - lineX, height: 16), withAttributes: ink.merging([.font: lineFont]) { $1 })
+            y += 19
+        }
+        y += 4
+
+        // The one button.
+        let label = card.button as NSString
+        let buttonFont = NSFont.systemFont(ofSize: 11.5, weight: .bold)
+        let labelWidth = ceil(label.size(withAttributes: [.font: buttonFont]).width)
+        buttonRect = NSRect(x: box.minX + 10, y: y, width: labelWidth + 22, height: 26)
+        outlineColor.setFill()
+        NSBezierPath(roundedRect: buttonRect, xRadius: 7, yRadius: 7).fill()
+        label.draw(at: NSPoint(x: buttonRect.minX + 11, y: buttonRect.minY + 6), withAttributes: [.font: buttonFont, .foregroundColor: NSColor.white])
+
+        // A card that folds away by itself shows how long it has left.
+        if let until = card.until {
+            let left = max(0, min(1, until.timeIntervalSinceNow / 4.5))
+            outlineColor.setFill()
+            NSBezierPath(roundedRect: NSRect(x: box.minX + 10, y: box.maxY - 9, width: (box.width - 20) * CGFloat(left), height: 3), xRadius: 1.5, yRadius: 1.5).fill()
+        }
     }
 }
 
@@ -95,10 +220,8 @@ final class Overlay {
     let panel: NSPanel
     let view = BirdView(frame: NSRect(origin: .zero, size: BirdView.size))
     var place: Place = .pinned { didSet { apply() } }
-    /// Where the pinned bird's window sits. Nil until you have dragged it: then it starts in the bottom right corner.
-    var pin: NSPoint? { didSet { apply() } }
-    private var spot = NSPoint.zero
-    private var hasSpot = false
+    /// How far down the right edge the window's bottom sits. Nil until you have dragged it: then it starts a third of the way down.
+    var edgeY: CGFloat? { didSet { apply() } }
 
     init() {
         panel = NSPanel(
@@ -118,14 +241,7 @@ final class Overlay {
         apply()
     }
 
-    private func apply() {
-        if place == .hidden { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
-        panel.ignoresMouseEvents = place == .cursor
-        hasSpot = false
-        if place == .pinned { panel.setFrameOrigin(pinnedSpot()) }
-    }
-
-    /// Makes the bird small (2) or normal (3). It stays where it is.
+    /// Makes the bird small (2) or normal (3).
     func setUnit(_ unit: CGFloat) {
         BirdView.unit = unit
         panel.setContentSize(BirdView.size)
@@ -134,28 +250,16 @@ final class Overlay {
         apply()
     }
 
-    /// The pinned place, pulled back onto a screen if that screen is gone.
-    private func pinnedSpot() -> NSPoint {
+    private func apply() {
+        if place == .hidden { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
+        guard let screen = NSScreen.main else { return }
         let size = BirdView.size
-        if let pin = pin, NSScreen.screens.contains(where: { $0.frame.intersects(NSRect(origin: pin, size: size)) }) { return pin }
-        guard let screen = NSScreen.main else { return .zero }
-        return NSPoint(x: screen.visibleFrame.maxX - size.width - 12, y: screen.visibleFrame.minY + 12)
+        let area = screen.visibleFrame
+        let wanted = edgeY ?? (area.maxY - size.height - area.height * 0.22)
+        let y = min(max(wanted, area.minY), area.maxY - size.height)
+        panel.setFrameOrigin(NSPoint(x: area.maxX - size.width, y: y))
     }
 
-    /// Called many times a second. Only a bird that follows the cursor moves by itself.
-    func glide() {
-        guard place == .cursor else { return }
-        let size = BirdView.size
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        var want = NSPoint(x: mouse.x + 14, y: mouse.y - size.height - 10)
-        if let frame = screen?.frame {
-            if want.y < frame.minY { want.y = mouse.y + 18 }
-            if want.x + size.width > frame.maxX { want.x = mouse.x - size.width - 14 }
-        }
-        if !hasSpot { spot = want; hasSpot = true }
-        spot.x += (want.x - spot.x) * 0.2
-        spot.y += (want.y - spot.y) * 0.2
-        panel.setFrameOrigin(NSPoint(x: spot.x.rounded(), y: spot.y.rounded()))
-    }
+    /// Puts the bird back on the edge of the screen (after it was dragged, or the screens changed).
+    func settle() { apply() }
 }
