@@ -8,6 +8,8 @@ struct Report {
     var id: String
     var isCloud: Bool
     var project: String
+    /// The chat's own name, as the chat reported it.
+    var title: String
     /// "working", "needs" (it needs your OK) or "done".
     var state: String
     var line: String
@@ -73,6 +75,7 @@ final class ReportReader {
                         id: id,
                         isCloud: (row["where"] as? String) == "cloud",
                         project: row["project"] as? String ?? "",
+                        title: row["title"] as? String ?? "",
                         state: state,
                         line: row["line"] as? String ?? "",
                         eggs: Int(number(row["eggs"])),

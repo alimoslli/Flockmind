@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let center = ControlCenter()
     private let watcher = FrontWatcher()
     private let reports = ReportReader()
+    private let flock = FlockPanel()
     private let watchQueue = DispatchQueue(label: "perch.watch", qos: .utility)
     private let defaults = UserDefaults.standard
     private let stamps = ISO8601DateFormatter()
@@ -82,7 +83,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if defaults.object(forKey: "edgeY") != nil { overlay.edgeY = CGFloat(defaults.double(forKey: "edgeY")) }
         // Older versions had other places for the bird: anything unknown is now "pinned".
         overlay.place = Place(rawValue: defaults.string(forKey: "place") ?? "") ?? .pinned
-        overlay.view.onBird = { [weak self] in self?.showBirdMenu() }
+        overlay.view.onBird = { [weak self] in self?.toggleFlock() }
+        flock.view.onPick = { [weak self] id in self?.follow(id); self?.flock.hide() }
+        flock.view.onOpen = { [weak self] id in self?.flock.hide(); self?.openChat(id) }
+        flock.view.onFollowFront = { [weak self] in self?.follow(""); self?.flock.hide() }
+        flock.view.onCenter = { [weak self] in self?.flock.hide(); self?.openCenter() }
+        flock.view.onFixAccess = { [weak self] in self?.flock.hide(); self?.fixAccess() }
         overlay.view.onCardButton = { [weak self] card in self?.pressed(card) }
         overlay.view.onMoved = { [weak self] origin in
             self?.overlay.edgeY = origin.y
@@ -96,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timers.append(Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.overlay.view.tick += 1
+            if self.flock.isShown { self.flock.view.tick = self.overlay.view.tick }
             if self.overlay.view.tick % 4 == 0 { self.refreshBird() }
         })
         timers.append(Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.readAgents() })
@@ -222,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// An agent as its own report describes it. Working goes stale after twenty minutes of silence.
     private func agent(for report: Report) -> Agent {
         let id = reportId(report)
-        let title = seen[id]?.title ?? (report.project.isEmpty ? "A Claude Code agent" : "Agent in \(report.project)")
+        let title = seen[id]?.title ?? (!report.title.isEmpty ? report.title : (report.project.isEmpty ? "A Claude Code chat" : "A chat in \(report.project)"))
         let quiet = Date().timeIntervalSince(report.at)
         let state: AgentState
         switch report.state {
@@ -373,7 +380,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshBird() {
         let card = currentCard()
         guard let agent = focus else {
-            overlay.view.show = BirdShow(kind: "chicken", mood: card?.kind == .needs ? .needsYou : .asleep, sign: "", eggs: 0, helpers: 0, card: card)
+            overlay.view.show = BirdShow(kind: "chicken", mood: card?.kind == .needs ? .needsYou : .asleep, name: "", sign: "No chats yet", eggs: 0, helpers: 0, card: card)
+            refreshFlock()
             statusItem.button?.title = ""
             return
         }
@@ -397,7 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastState = agent.state
         lastEggs = agent.eggs
 
-        var show = BirdShow(kind: kind(of: agent.id), mood: .asleep, sign: "", eggs: agent.eggs, helpers: agent.helpers, card: card)
+        var show = BirdShow(kind: kind(of: agent.id), mood: .asleep, name: short(agent.title, 28), sign: "", eggs: agent.eggs, helpers: agent.helpers, card: card)
         switch agent.state {
         case .needsYou:
             show.mood = .needsYou
@@ -415,14 +423,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             show.sign = minutes >= 1 && turn % 2 == 1 ? "\(minutes) \(minutes == 1 ? "minute" : "minutes") so far" : pick.1
         case .finished:
             show.mood = now.timeIntervalSince(agent.lastActive) < 30 ? .done : .waiting
+            show.sign = agent.eggs > 0 ? "Done · \(agent.eggs) \(agent.eggs == 1 ? "egg" : "eggs") today" : "Done. Your turn"
         case .resting:
             show.mood = open.contains(where: { $0.key == agent.id }) ? .idle : .asleep
+            show.sign = "Resting"
         }
         if now < onItUntil { show.mood = .onIt; show.sign = "On it!" }
         if now < eggUntil && isBusy { show.mood = .egg; show.sign = "Task done" }
-        // The bird just turned to a different agent: its name, for three seconds.
-        if now.timeIntervalSince(turnedAt) < 3 && now >= onItUntil { show.sign = short(agent.title, 26) }
-        if card != nil { show.sign = "" }
+        if card != nil { show.sign = ""; show.name = "" }
         if let card = card, card.kind == .needs { show.mood = .needsYou }
         overlay.view.show = show
 
@@ -430,6 +438,114 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let needing = live.filter { $0.state == .needsYou }.count
         let busy = live.filter { $0.state == .working || $0.state == .thinking }.count
         statusItem.button?.title = needing > 0 ? " \(needing) need\(needing == 1 ? "s" : "") you" : (busy > 0 ? " \(busy)" : "")
+        refreshFlock()
+    }
+
+    // ---- The flock: what opens when you click the bird ----
+    private func toggleFlock() {
+        if flock.isShown { flock.hide(); return }
+        refreshFlock()
+        flock.show(beside: overlay.panel.frame)
+    }
+
+    private func follow(_ id: String) {
+        followId = id
+        defaults.set(followId, forKey: "follow")
+        refreshBird()
+    }
+
+    /// Every chat as a row: what needs you first, then what's working, then what's done, then the quiet ones.
+    private func refreshFlock() {
+        guard flock.isShown else { return }
+        let now = Date()
+        let onBranch = focus?.id
+        let order: (AgentState) -> Int = { state in
+            switch state { case .needsYou: return 0; case .working: return 1; case .thinking: return 1; case .finished: return 2; case .resting: return 3 }
+        }
+        let all = live.sorted { (order($0.state), -$0.lastActive.timeIntervalSince1970) < (order($1.state), -$1.lastActive.timeIntervalSince1970) }
+        flock.view.rows = all.map { agent in
+            let minutes = Int(now.timeIntervalSince(agent.lastActive) / 60)
+            let mood: Mood
+            let line: String
+            switch agent.state {
+            case .needsYou:
+                mood = .needsYou; line = "Needs your OK"
+            case .working:
+                mood = .working; line = (agent.step.isEmpty ? "Working" : agent.step) + (minutes >= 1 ? " · \(minutes) min" : "")
+            case .thinking:
+                mood = .thinking; line = minutes >= 1 ? "Thinking · \(minutes) min" : "Thinking"
+            case .finished:
+                mood = .done; line = "Done \(ago(agent.lastActive)). Your turn"
+            case .resting:
+                mood = .asleep; line = agent.step.isEmpty ? "Resting" : "Resting · last: \(agent.step)"
+            }
+            return FlockRow(id: agent.id, kind: kind(of: agent.id), mood: mood, name: agent.title, line: line, eggs: agent.eggs, helpers: agent.helpers,
+                            needsYou: agent.state == .needsYou, working: agent.state == .working || agent.state == .thinking, onBranch: agent.id == onBranch)
+        }
+        let working = all.filter { $0.state == .working || $0.state == .thinking }.count
+        let needing = all.filter { $0.state == .needsYou }.count
+        var header = all.count == 1 ? "1 chat" : "\(all.count) chats"
+        if working > 0 { header += " · \(working) working" }
+        if needing > 0 { header += " · \(needing) need\(needing == 1 ? "s" : "") you" }
+        flock.view.header = header
+        flock.view.accessNote = accessReason()
+        flock.fit(beside: overlay.panel.frame)
+    }
+
+    // ---- The Mac permission that lets Perch see which chat is open ----
+    /// Where Perch is running from. macOS runs an app opened from Downloads from a hidden copy, and a permission
+    /// switched on for it never sticks, so Perch has to live in Applications.
+    private var runsFromApplications: Bool {
+        let path = Bundle.main.bundlePath
+        return path.hasPrefix("/Applications/") && !path.contains("/AppTranslocation/")
+    }
+
+    /// Why Perch can't see which chat is open, in plain words, or "" when it can.
+    private func accessReason() -> String {
+        if watcher.isAllowed { return "" }
+        if !runsFromApplications { return "Perch is running from Downloads, so your Mac ignores its permission. Fix it moves Perch to Applications." }
+        return "Perch can't see which chat is open yet. Fix it clears the old permission and asks again."
+    }
+
+    /// The one fix: move to Applications if needed, clear the stale permission, and ask again.
+    private func fixAccess() {
+        let reset = { () -> Void in
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            task.arguments = ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? "app.perch.mac"]
+            try? task.run()
+            task.waitUntilExit()
+        }
+        if !runsFromApplications {
+            let target = URL(fileURLWithPath: "/Applications/Perch.app")
+            let fm = FileManager.default
+            if fm.fileExists(atPath: target.path) { try? fm.trashItem(at: target, resultingItemURL: nil) }
+            do {
+                try fm.copyItem(at: Bundle.main.bundleURL, to: target)
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Perch couldn't move itself"
+                alert.informativeText = "Drag Perch into your Applications folder, then open it from there."
+                alert.runModal()
+                return
+            }
+            let strip = Process()
+            strip.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+            strip.arguments = ["-dr", "com.apple.quarantine", target.path]
+            try? strip.run()
+            strip.waitUntilExit()
+            reset()
+            // Open the copy in Applications, then close this one.
+            let relaunch = Process()
+            relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+            relaunch.arguments = ["-c", "sleep 1; open \"\(target.path)\""]
+            try? relaunch.run()
+            NSApp.terminate(nil)
+            return
+        }
+        reset()
+        watcher.ask()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
     }
 
     // ---- The control center ----
@@ -489,7 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ])
         }
         center.push(["agents": rows, "info": [
-            "access": watcher.isAllowed, "place": overlay.place.rawValue, "front": seen[frontKey]?.title ?? "",
+            "access": watcher.isAllowed, "accessWhy": accessReason(), "place": overlay.place.rawValue, "front": seen[frontKey]?.title ?? "",
             "report": String(seenReport().prefix(3000)), "reports": reports.status, "hasKey": !reports.key.isEmpty,
             "size": defaults.string(forKey: "size") == "small" ? "small" : "normal",
         ]])
@@ -536,6 +652,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pushCenter()
         case "access":
             watcher.ask()
+        case "fixAccess":
+            fixAccess()
         case "key":
             reports.saveKey(message["key"] as? String ?? "")
             remote = []
@@ -593,9 +711,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func pickFollow(_ sender: NSMenuItem) {
-        followId = sender.representedObject as? String ?? ""
-        defaults.set(followId, forKey: "follow")
-        refreshBird()
+        follow(sender.representedObject as? String ?? "")
     }
 
     @objc private func openCenter() {

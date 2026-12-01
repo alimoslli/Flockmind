@@ -830,7 +830,7 @@ h1, h2, h3, p { margin: 0; }
     ];
     if (S.settings) out.push(settings());
     if (NATIVE && S.info) {
-      if (!S.info.access) out.push(h('div', { class: 'note needs' }, h('b', {}, 'Perch can\'t see which chat is open yet. '), 'It needs one Mac permission, called Accessibility. It only reads the windows of AI apps, and nothing leaves this Mac. ', h('button', { class: 'link', onclick: () => tell({ type: 'access' }) }, 'Let Perch see')));
+      if (!S.info.access) out.push(h('div', { class: 'note needs' }, h('b', {}, 'Perch can\'t see which chat is open yet. '), (S.info.accessWhy || 'It needs one Mac permission, called Accessibility.') + ' It only reads the windows of AI apps, and nothing leaves this Mac. ', h('button', { class: 'link', onclick: () => tell({ type: 'fixAccess' }) }, 'Fix it')));
       else if (!list.length) out.push(h('div', { class: 'note' }, 'Open Claude or ChatGPT. Perch finds your chats there and gives each one a bird.'));
     }
     if (S.demo) out.push(h('div', { class: 'note' }, h('b', {}, 'This is a pretend flock. '), 'These agents are made up so you can look around. ', mcp ? h('button', { class: 'link', onclick: connect }, 'Connect Claude to see yours') : null));

@@ -28,7 +28,9 @@ struct Card {
 struct BirdShow {
     var kind = "chicken"
     var mood: Mood = .asleep
-    /// Two or three words on the sign. Empty means no sign.
+    /// The chat this bird stands for, always on the sign so you know which one it is.
+    var name = ""
+    /// What it is doing, in two or three words, under the name.
     var sign = ""
     var eggs = 0
     var helpers = 0
@@ -126,9 +128,9 @@ final class BirdView: NSView {
         if let card = show.card {
             drawRopes(from: hangTop)
             drawCard(card, top: hangTop + 10)
-        } else if !show.sign.isEmpty {
+        } else if !show.name.isEmpty || !show.sign.isEmpty {
             drawRopes(from: hangTop)
-            drawSign(show.sign, top: hangTop + 10)
+            drawSign(name: show.name, words: show.sign, top: hangTop + 10)
         }
     }
 
@@ -138,14 +140,17 @@ final class BirdView: NSView {
         NSRect(x: 74, y: top, width: 2, height: 10).fill()
     }
 
-    private func drawSign(_ words: String, top: CGFloat) {
+    /// The wooden sign: the chat's name on top, what it is doing under it.
+    private func drawSign(name: String, words: String, top: CGFloat) {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         style.alignment = .center
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: woodInk, .paragraphStyle: style]
-        let text = words as NSString
-        let width = min(BirdView.cardWidth, max(86, ceil(text.size(withAttributes: attributes).width) + 20))
-        let box = NSRect(x: 12, y: top, width: width, height: 24)
+        let nameAttributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .heavy), .foregroundColor: woodInk, .paragraphStyle: style]
+        let wordAttributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: woodInk.withAlphaComponent(0.9), .paragraphStyle: style]
+        let widest = max((name as NSString).size(withAttributes: nameAttributes).width, (words as NSString).size(withAttributes: wordAttributes).width)
+        let width = min(BirdView.cardWidth, max(96, ceil(widest) + 22))
+        let twoLines = !name.isEmpty && !words.isEmpty
+        let box = NSRect(x: 12, y: top, width: width, height: twoLines ? 38 : 24)
         woodDark.setFill()
         NSBezierPath(roundedRect: box.offsetBy(dx: 0, dy: 2), xRadius: 4, yRadius: 4).fill()
         wood.setFill()
@@ -154,7 +159,12 @@ final class BirdView: NSView {
         woodDark.setStroke()
         plank.lineWidth = 2
         plank.stroke()
-        text.draw(in: box.insetBy(dx: 8, dy: 4), withAttributes: attributes)
+        if twoLines {
+            (name as NSString).draw(in: NSRect(x: box.minX + 8, y: box.minY + 4, width: box.width - 16, height: 16), withAttributes: nameAttributes)
+            (words as NSString).draw(in: NSRect(x: box.minX + 8, y: box.minY + 20, width: box.width - 16, height: 15), withAttributes: wordAttributes)
+        } else {
+            ((name.isEmpty ? words : name) as NSString).draw(in: box.insetBy(dx: 8, dy: 4), withAttributes: name.isEmpty ? wordAttributes : nameAttributes)
+        }
     }
 
     private func drawCard(_ card: Card, top: CGFloat) {
