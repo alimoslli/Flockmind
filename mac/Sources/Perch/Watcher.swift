@@ -210,7 +210,8 @@ final class FrontWatcher {
     /// "My chat - Claude" becomes "My chat".
     private func cleaned(_ title: String) -> String {
         var out = title
-        for tail in [" - Claude", " | Claude", " – Claude", " — Claude", " - ChatGPT", " | ChatGPT", " – ChatGPT"] where out.hasSuffix(tail) {
+        // The longer endings first, so "My chat - Claude Code" loses all of it.
+        for tail in [" - Claude Code", " | Claude Code", " – Claude Code", " — Claude Code", " - Claude", " | Claude", " – Claude", " — Claude", " - ChatGPT", " | ChatGPT", " – ChatGPT"] where out.hasSuffix(tail) {
             out = String(out.dropLast(tail.count))
         }
         return out.trimmingCharacters(in: .whitespaces)
