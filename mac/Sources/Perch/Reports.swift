@@ -4,7 +4,7 @@ import Foundation
 // this asks the service what they said. READ ONLY: it only ever asks.
 
 /// What an agent last said about itself.
-struct Report {
+struct Report: Codable {
     var id: String
     var isCloud: Bool
     var project: String

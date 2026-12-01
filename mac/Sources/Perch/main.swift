@@ -36,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Claude Code on this Mac, read from its own files.
     private var agents: [Agent] = []
     /// What each agent last reported about itself (the Perch plug-in).
+    /// Every report Perch has received, kept on this Mac, newest per chat. The Perch service only remembers chats
+    /// that are busy right now, so Perch keeps its own memory: a chat that finished an hour ago is still known.
     private var remote: [Report] = []
     /// The chat on screen in each AI app that is running.
     private var open: [FrontChat] = []
@@ -79,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         loadSeen()
+        loadReports()
         followId = defaults.string(forKey: "follow") ?? ""
         overlay.setUnit(defaults.string(forKey: "size") == "small" ? 2 : 3)
         if defaults.object(forKey: "edgeY") != nil { overlay.edgeY = CGFloat(defaults.double(forKey: "edgeY")) }
@@ -143,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reports.fetch { [weak self] found in
             guard let self = self else { return }
             self.isFetching = false
-            if let found = found { self.remote = found }
+            if let found = found { self.mergeReports(found) }
             self.afterNews()
         }
     }
@@ -186,6 +189,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         noticeChanges()
         refreshBird()
         pushCenter()
+    }
+
+    // ---- Remembering what every chat reported ----
+    private func mergeReports(_ found: [Report]) {
+        var byId = Dictionary(remote.map { ($0.id, $0) }, uniquingKeysWith: { a, b in a.at > b.at ? a : b })
+        for report in found where (byId[report.id]?.at ?? .distantPast) <= report.at {
+            var next = report
+            // A report without a name keeps the name an earlier one gave.
+            if next.title.isEmpty, let old = byId[report.id] { next.title = old.title }
+            byId[report.id] = next
+        }
+        // A chat not heard from for a week is forgotten.
+        let cutoff = Date().addingTimeInterval(-7 * 86_400)
+        remote = byId.values.filter { $0.at > cutoff }.sorted { $0.at > $1.at }
+        if let data = try? JSONEncoder().encode(remote) { defaults.set(data, forKey: "reports") }
+    }
+
+    private func loadReports() {
+        guard let data = defaults.data(forKey: "reports"), let stored = try? JSONDecoder().decode([Report].self, from: data) else { return }
+        remote = stored
     }
 
     // ---- Remembering chats, and forgetting the ones you stop opening ----
@@ -282,7 +305,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let rank: (AgentState) -> Int = { state in
             switch state { case .needsYou: return 0; case .working: return 1; case .thinking: return 2; case .finished: return 3; case .resting: return 4 }
         }
-        return all.min { (rank($0.state), -$0.lastActive.timeIntervalSince1970) < (rank($1.state), -$1.lastActive.timeIntervalSince1970) }
+        // The bird only ever stands for a chat used in the last twelve hours.
+        let recent = all.filter { $0.state != .resting || Date().timeIntervalSince($0.lastActive) < 12 * 3600 }
+        return recent.min { (rank($0.state), -$0.lastActive.timeIntervalSince1970) < (rank($1.state), -$1.lastActive.timeIntervalSince1970) }
     }
 
     // ---- One bird each ----
@@ -499,7 +524,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch state { case .needsYou: return 0; case .working: return 1; case .thinking: return 1; case .finished: return 2; case .resting: return 3 }
         }
         let all = live.sorted { (order($0.state), -$0.lastActive.timeIntervalSince1970) < (order($1.state), -$1.lastActive.timeIntervalSince1970) }
-        flock.view.rows = all.map { agent in
+        flock.view.rows = all.compactMap { agent -> FlockRow? in
+            let age = now.timeIntervalSince(agent.lastActive)
+            let section: String
+            switch agent.state {
+            case .needsYou: section = "Needs you"
+            case .working, .thinking: section = "Working now"
+            default: section = age < 12 * 3600 ? "Used today" : (age < 7 * 86_400 ? "Earlier this week" : "")
+            }
+            if section.isEmpty { return nil }
             let minutes = Int(now.timeIntervalSince(agent.lastActive) / 60)
             let mood: Mood
             let line: String
@@ -516,7 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .resting:
                 mood = .asleep; line = agent.step.isEmpty ? "Resting" : "Resting · last: \(agent.step)"
             }
-            return FlockRow(id: agent.id, kind: kind(of: agent.id), mood: mood, name: agent.title, line: line, jobs: agent.jobs, eggs: agent.eggs, helpers: agent.helpers,
+            return FlockRow(id: agent.id, section: section, kind: kind(of: agent.id), mood: mood, name: agent.title, line: line, jobs: agent.jobs, eggs: agent.eggs, helpers: agent.helpers,
                             needsYou: agent.state == .needsYou, working: agent.state == .working || agent.state == .thinking, onBranch: agent.id == onBranch)
         }
         let working = all.filter { $0.state == .working || $0.state == .thinking }.count
@@ -633,7 +666,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             names.insert(agent.title.lowercased())
             rows.append(row(for: agent, where: "Claude Code on this Mac", at: agent.lastActive))
         }
-        for (id, chat) in seen.sorted(by: { $0.value.lastSeen > $1.value.lastSeen }) where !covered.contains(id) && !names.contains(chat.title.lowercased()) {
+        for (id, chat) in seen.sorted(by: { $0.value.lastSeen > $1.value.lastSeen }) where watchScreen && !covered.contains(id) && !names.contains(chat.title.lowercased()) {
             rows.append([
                 "id": id, "title": chat.title, "kind": kind(of: id), "mood": "asleep",
                 "updated_at": stamps.string(from: chat.lastSeen), "where": chat.app, "seen": true, "open": false,
@@ -698,7 +731,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             fixAccess()
         case "key":
             reports.saveKey(message["key"] as? String ?? "")
-            remote = []
             fetchReports()
             pushCenter()
         case "pasteKey":
@@ -706,7 +738,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let copied = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !copied.isEmpty, copied.count <= 200, !copied.contains(" ") else { NSSound.beep(); return }
             reports.saveKey(copied)
-            remote = []
             fetchReports()
             pushCenter()
         case "forget":
@@ -790,7 +821,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let update = NSMenuItem(title: "Check for updates", action: #selector(checkNow), keyEquivalent: "")
         update.target = self
         menu.addItem(update)
-        let version = NSMenuItem(title: "Perch 0.12.\(updater.build) · \(updater.status)", action: nil, keyEquivalent: "")
+        let version = NSMenuItem(title: "Perch 1.1 (build \(updater.build)) · \(updater.status)", action: nil, keyEquivalent: "")
         version.isEnabled = false
         menu.addItem(version)
         menu.addItem(.separator())

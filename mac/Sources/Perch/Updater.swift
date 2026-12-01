@@ -98,7 +98,7 @@ final class Updater {
             return finish("The update couldn't be put in Applications. Perch will try again later.", done)
         }
         _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", target.path])
-        status = "Updated to 0.12.\(newest)."
+        status = "Updated to build \(newest)."
         done?(status)
         let reopen = Process()
         reopen.executableURL = URL(fileURLWithPath: "/bin/sh")

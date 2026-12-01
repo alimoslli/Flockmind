@@ -6,6 +6,8 @@ import AppKit
 /// One chat in the flock panel.
 struct FlockRow {
     var id: String
+    /// Which group it sits in: "Needs you", "Working now", "Used today", "Earlier this week".
+    var section: String
     var kind: String
     var mood: Mood
     var name: String
@@ -49,13 +51,17 @@ final class FlockView: NSView {
     override var isOpaque: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    static func height(rows: Int, note: Bool) -> CGFloat {
-        let list = CGFloat(max(1, min(rows, maxRows))) * rowHeight
+    static let sectionHeight: CGFloat = 24
+
+    static func height(rows: [FlockRow], note: Bool) -> CGFloat {
+        let shown = Array(rows.prefix(maxRows))
+        let groups = Set(shown.map { $0.section }).count
+        let list = CGFloat(max(1, shown.count)) * rowHeight + CGFloat(groups) * sectionHeight
         return headerHeight + list + (note ? 62 : 0) + 50
     }
 
     private func resize() {
-        let size = NSSize(width: FlockView.width, height: FlockView.height(rows: rows.count, note: !accessNote.isEmpty))
+        let size = NSSize(width: FlockView.width, height: FlockView.height(rows: rows, note: !accessNote.isEmpty))
         if frame.size != size { setFrameSize(size) }
     }
 
@@ -107,11 +113,18 @@ final class FlockView: NSView {
 
         var y = FlockView.headerHeight
         if rows.isEmpty {
-            ("No chats yet. Open a chat in Claude, or start one with the Perch plug-in." as NSString)
+            ("No chats used this week. Chats show up here once they report to Perch." as NSString)
                 .draw(in: NSRect(x: 16, y: y + 10, width: bounds.width - 32, height: 50), withAttributes: [.font: small, .foregroundColor: soft])
             y += FlockView.rowHeight
         }
+        var lastSection = ""
         for row in rows.prefix(FlockView.maxRows) {
+            if row.section != lastSection {
+                lastSection = row.section
+                (row.section.uppercased() as NSString).draw(at: NSPoint(x: 18, y: y + 6),
+                                                            withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .bold), .foregroundColor: soft, .kern: 0.8])
+                y += FlockView.sectionHeight
+            }
             let rect = NSRect(x: 8, y: y, width: bounds.width - 16, height: FlockView.rowHeight - 6)
             rowRects.append((rect, row.id))
             let hovered = hover.map { rect.contains($0) } ?? false
@@ -228,7 +241,7 @@ final class FlockPanel {
 
     /// Keeps its size right as chats come and go.
     func fit(beside bird: NSRect) {
-        let size = NSSize(width: FlockView.width, height: FlockView.height(rows: view.rows.count, note: !view.accessNote.isEmpty))
+        let size = NSSize(width: FlockView.width, height: FlockView.height(rows: view.rows, note: !view.accessNote.isEmpty))
         guard let screen = NSScreen.main else { return }
         let area = screen.visibleFrame
         var origin = NSPoint(x: bird.minX - size.width + 24, y: bird.maxY - size.height)

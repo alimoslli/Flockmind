@@ -11,7 +11,7 @@ cp Info.plist build/Perch.app/Contents/Info.plist
 # Every build carries its own number, so Perch can tell when a newer one is out (the downloads page uses it too).
 BUILD="${BUILD_NUMBER:-0}"
 plutil -replace CFBundleVersion -string "$BUILD" build/Perch.app/Contents/Info.plist
-plutil -replace CFBundleShortVersionString -string "0.12.$BUILD" build/Perch.app/Contents/Info.plist
+plutil -replace CFBundleShortVersionString -string "1.1.$BUILD" build/Perch.app/Contents/Info.plist
 cp Resources/control.html build/Perch.app/Contents/Resources/control.html
 # The logo: the PNGs in Icon/ become one Mac icon file.
 rm -rf build/Perch.iconset && cp -R Icon build/Perch.iconset
