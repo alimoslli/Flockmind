@@ -22,6 +22,10 @@ struct FrontChat {
     var links: [(title: String, path: String)] = []
     var bottom: [String] = []
     var hasStop = false
+    /// Whether this app is the one in front.
+    var isFront = false
+    /// The other chats named in the app's side list: their name and their own key.
+    var listed: [(title: String, key: String)] = []
 }
 
 final class FrontWatcher {
@@ -62,15 +66,25 @@ final class FrontWatcher {
         return ""
     }
 
-    /// What is in front right now, or nil when Perch isn't allowed to look or Perch itself is in front.
-    func read() -> FrontChat? {
-        guard isAllowed, let app = NSWorkspace.shared.frontmostApplication else { return nil }
-        if app.processIdentifier == ProcessInfo.processInfo.processIdentifier { return nil }
+    /// The chat on screen in every AI app that is running, in front or not. Empty when Perch isn't allowed to look.
+    func readAll() -> [FrontChat] {
+        guard isAllowed else { return [] }
+        let me = ProcessInfo.processInfo.processIdentifier
+        let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var out: [FrontChat] = []
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && app.processIdentifier != me && !app.isTerminated {
+            guard isAI(name: app.localizedName ?? "", bundleId: app.bundleIdentifier ?? "") else { continue }
+            var chat = read(app)
+            chat.isFront = app.processIdentifier == frontPid
+            out.append(chat)
+        }
+        return out
+    }
+
+    private func read(_ app: NSRunningApplication) -> FrontChat {
         let name = app.localizedName ?? "An app"
         let bundleId = app.bundleIdentifier ?? ""
-        let ai = isAI(name: name, bundleId: bundleId)
-        var chat = FrontChat(app: name, bundleId: bundleId, isAIApp: ai, title: "", key: "", looksBusy: false)
-        guard ai else { return chat }
+        var chat = FrontChat(app: name, bundleId: bundleId, isAIApp: true, title: "", key: "", looksBusy: false)
 
         let element = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 0.4)
@@ -79,8 +93,11 @@ final class FrontWatcher {
             opened.insert(app.processIdentifier)
             AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         }
-        guard let windowValue = attribute(element, kAXFocusedWindowAttribute as String) else { return chat }
-        let window = windowValue as! AXUIElement
+        // The window you last used in that app, or its main one when the app is behind others.
+        var windowValue = attribute(element, kAXFocusedWindowAttribute as String) ?? attribute(element, kAXMainWindowAttribute as String)
+        if windowValue == nil, let all = attribute(element, kAXWindowsAttribute as String) as? [AXUIElement], let first = all.first { windowValue = first }
+        guard let found = windowValue else { return chat }
+        let window = found as! AXUIElement
         chat.windowTitle = text(window, kAXTitleAttribute as String)
 
         var origin = CGPoint.zero
@@ -102,6 +119,17 @@ final class FrontWatcher {
         chat.title = title
         let ownPath = chat.pagePath.split(separator: "/").count >= 2 ? chat.pagePath : ""
         chat.key = title.isEmpty && ownPath.isEmpty ? "" : "front:\(name):\(ownPath.isEmpty ? title : ownPath)"
+
+        // The side list: links to other chats of the same kind as this page (their address ends in a long id).
+        let kind = chat.pagePath.split(separator: "/").first.map(String.init) ?? ""
+        var known = Set<String>()
+        for link in chat.links {
+            let parts = link.path.split(separator: "/")
+            guard parts.count >= 2, let last = parts.last, last.count >= 16, last.contains(where: { $0.isNumber }) else { continue }
+            if !kind.isEmpty && String(parts[0]) != kind { continue }
+            let key = "front:\(name):\(link.path)"
+            if key != chat.key && known.insert(key).inserted { chat.listed.append((title: link.title, key: key)) }
+        }
 
         let busyWords = ["thinking", "working", "pondering", "running", "generating", "searching", "reading", "writing", "analyzing"]
         chat.looksBusy = chat.hasStop || chat.bottom.contains { line in

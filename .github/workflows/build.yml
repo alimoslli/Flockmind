@@ -20,4 +20,4 @@ jobs:
       - name: Put it on the downloads page
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.5.${{ github.run_number }}" mac/build/Perch.zip --title "Perch 0.5.${{ github.run_number }}" --notes "Download Perch.zip, open it, and drag Perch to Applications."
+        run: gh release create "v0.6.${{ github.run_number }}" mac/build/Perch.zip --title "Perch 0.6.${{ github.run_number }}" --notes "Download Perch.zip, open it, and drag Perch to Applications."

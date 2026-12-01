@@ -824,7 +824,7 @@ h1, h2, h3, p { margin: 0; }
     if (S.settings) out.push(settings());
     if (NATIVE && S.info) {
       if (!S.info.access) out.push(h('div', { class: 'note needs' }, h('b', {}, 'Perch can\'t see which chat is open yet. '), 'It needs one Mac permission, called Accessibility. It only reads the windows of AI apps, and nothing leaves this Mac. ', h('button', { class: 'link', onclick: () => tell({ type: 'access' }) }, 'Let Perch see')));
-      else if (!list.length) out.push(h('div', { class: 'note' }, 'Open a chat in Claude, ChatGPT, Codex or Cursor. It gets a bird and shows up here.'));
+      else if (!list.length) out.push(h('div', { class: 'note' }, 'Open Claude or ChatGPT. Perch finds your chats there and gives each one a bird.'));
     }
     if (S.demo) out.push(h('div', { class: 'note' }, h('b', {}, 'This is a pretend flock. '), 'These agents are made up so you can look around. ', mcp ? h('button', { class: 'link', onclick: connect }, 'Connect Claude to see yours') : null));
     if (S.real) out.push(h('div', { class: 'note' }, h('b', {}, 'These are your real agents. '), 'Your Perch chat read them from Claude' + (S.snapAt ? ' ' + ago(S.snapAt) : '') + '. They refresh when that chat checks again. ', mcp ? h('button', { class: 'link', onclick: connect }, 'Try the live connection') : null));
@@ -834,7 +834,7 @@ h1, h2, h3, p { margin: 0; }
     if (!list.length && !NATIVE) out.push(h('div', { class: 'note' }, 'No agents are running right now. Start one in Claude and it lands here.'));
     if (front.length) out.push(h('section', { class: 'sky', 'aria-label': 'Agents you talk to' }, h('h2', { class: 'rowhead' }, 'You talk to these'), h('div', { class: 'grid' }, ...front.map(tile))));
     if (back.length) out.push(h('section', { class: 'backs', 'aria-label': 'Agents that work by themselves' }, h('h2', { class: 'rowhead' }, 'These work by themselves', h('span', {}, 'Nothing to do here unless one asks for you.')), h('div', { class: 'bgrid' }, ...back.map(backRow))));
-    out.push(h('div', { class: 'foot' }, h('span', { class: 'ro' }, 'read only'), h('span', {}, NATIVE ? 'Reading this Mac only. Each chat you open is an agent. One you stop opening is forgotten after a week.' : S.demo ? 'Pretend flock' : S.real ? 'Your agents, read by your Perch chat' + (S.snapAt ? ' ' + ago(S.snapAt) : '') : 'Claude connected' + (S.syncedAt ? ' · checked ' + ago(new Date(S.syncedAt).toISOString()) : '')), h('span', {}, 'ChatGPT, Codex and Cursor are next')));
+    out.push(h('div', { class: 'foot' }, h('span', { class: 'ro' }, 'read only'), h('span', {}, NATIVE ? 'Reading this Mac only. Each chat is an agent. One you stop opening is forgotten after a week.' : S.demo ? 'Pretend flock' : S.real ? 'Your agents, read by your Perch chat' + (S.snapAt ? ' ' + ago(S.snapAt) : '') : 'Claude connected' + (S.syncedAt ? ' · checked ' + ago(new Date(S.syncedAt).toISOString()) : '')), h('span', {}, 'ChatGPT, Codex and Cursor are next')));
     return out;
   }
 

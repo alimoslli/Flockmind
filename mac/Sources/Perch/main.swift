@@ -18,9 +18,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let watchQueue = DispatchQueue(label: "perch.watch", qos: .utility)
     private var isWatching = false
     private var isReading = false
-    /// The AI chat in front right now (kept while Perch itself is in front).
-    private var front: FrontChat?
-    private var lastFrontApp = ""
+    /// The chat on screen in each AI app that is running.
+    private var open: [FrontChat] = []
+    /// The chat in the AI app you last had in front. It stays while another kind of app is in front.
+    private var frontKey = ""
+    /// The agent you chose for the bird, or "" for "the chat I have open".
+    private var followId = ""
+    private var busyBefore: [String: Bool] = [:]
+    private var busySince: [String: Date] = [:]
+    private var doneAt: [String: Date] = [:]
+    private var forgotten = Set<String>()
+    private var front: FrontChat? { open.first { $0.key == frontKey } }
     private var statusItem: NSStatusItem!
     private var agents: [Agent] = []
     private var seen: [String: SeenChat] = [:]
@@ -50,12 +58,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         loadSeen()
+        followId = defaults.string(forKey: "follow") ?? ""
         if defaults.object(forKey: "pinX") != nil {
             overlay.pin = NSPoint(x: defaults.double(forKey: "pinX"), y: defaults.double(forKey: "pinY"))
         }
         // Older versions had other places for the bird: anything unknown is now "pinned".
         overlay.place = Place(rawValue: defaults.string(forKey: "place") ?? "") ?? .pinned
-        overlay.view.onClick = { [weak self] in self?.openCenter() }
+        overlay.view.onClick = { [weak self] in self?.showBirdMenu() }
         overlay.view.onMoved = { [weak self] origin in
             self?.overlay.pin = origin
             self?.defaults.set(Double(origin.x), forKey: "pinX")
@@ -96,51 +105,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // ---- Reading: which chat is open ----
+    // ---- Reading: the chat on screen in every AI app ----
     private func watchFront() {
         guard watcher.isAllowed, !isWatching else { return }
         isWatching = true
         watchQueue.async { [weak self] in
             guard let self = self else { return }
-            let read = self.watcher.read()
+            let chats = self.watcher.readAll()
             DispatchQueue.main.async {
                 self.isWatching = false
-                // Perch itself in front reads as nil: keep what was there before.
-                if let read = read {
-                    self.front = read.isAIApp ? read : nil
-                    self.lastFrontApp = read.app
-                    if read.isAIApp, !read.key.isEmpty { self.remember(read) }
+                let now = Date()
+                self.open = chats.filter { !$0.key.isEmpty }
+                if let inFront = chats.first(where: { $0.isFront }), !inFront.key.isEmpty { self.frontKey = inFront.key }
+                for chat in self.open {
+                    self.remember(chat.key, title: chat.title.isEmpty ? "A chat in \(chat.app)" : chat.title, app: chat.app, opened: true)
+                    let was = self.busyBefore[chat.key]
+                    self.busyBefore[chat.key] = chat.looksBusy
+                    if chat.looksBusy && was != true { self.busySince[chat.key] = now; self.doneAt[chat.key] = nil }
+                    if !chat.looksBusy && was == true {
+                        // It was working and now it isn't: it finished. Said once, whichever chat you are in.
+                        self.doneAt[chat.key] = now
+                        if chat.key != self.focusId {
+                            self.news = "\(self.seen[chat.key]?.title ?? chat.title) is done. Your turn!"
+                            self.newsUntil = now.addingTimeInterval(10)
+                        }
+                    }
                 }
+                // Chats named in an app's side list get a bird without being opened.
+                for chat in chats {
+                    for other in chat.listed { self.remember(other.key, title: other.title, app: chat.app, opened: false) }
+                }
+                self.saveSeen()
                 self.refreshBird()
                 self.pushCenter()
             }
         }
     }
 
-    private func chatId(_ chat: FrontChat) -> String { chat.key }
+    /// Keeps a chat as an agent. One you opened counts from now; one only named in a side list counts from when it was first seen.
+    private func remember(_ id: String, title: String, app: String, opened: Bool) {
+        if opened {
+            forgotten.remove(id)
+            seen[id] = SeenChat(title: title, app: app, lastSeen: Date())
+        } else if seen[id] == nil && !forgotten.contains(id) {
+            seen[id] = SeenChat(title: title, app: app, lastSeen: Date())
+        } else if var known = seen[id], known.title != title {
+            known.title = title
+            seen[id] = known
+        }
+    }
 
-    private func remember(_ chat: FrontChat) {
-        seen[chatId(chat)] = SeenChat(title: chat.title.isEmpty ? "A chat in \(chat.app)" : chat.title, app: chat.app, lastSeen: Date())
-        if seen.count > 40, let oldest = seen.min(by: { $0.value.lastSeen < $1.value.lastSeen }) { seen[oldest.key] = nil }
+    /// A chat you have not opened for a week was a passing thing: it is forgotten, and stays forgotten until you open it again.
+    private func saveSeen() {
+        let cutoff = Date().addingTimeInterval(-7 * 86_400)
+        for (id, chat) in seen where chat.lastSeen < cutoff { seen[id] = nil; forgotten.insert(id) }
         var stored: [String: [String: Any]] = [:]
         for (id, chat) in seen { stored[id] = ["title": chat.title, "app": chat.app, "lastSeen": chat.lastSeen.timeIntervalSince1970] }
         defaults.set(stored, forKey: "seenChats")
+        defaults.set(Array(forgotten.suffix(300)), forKey: "forgottenChats")
     }
 
     private func loadSeen() {
+        forgotten = Set(defaults.stringArray(forKey: "forgottenChats") ?? [])
         guard let stored = defaults.dictionary(forKey: "seenChats") as? [String: [String: Any]] else { return }
-        // A chat you have not opened for a week was a passing thing: it is forgotten.
-        let cutoff = Date().addingTimeInterval(-7 * 86_400)
         for (id, raw) in stored {
             guard let title = raw["title"] as? String, let app = raw["app"] as? String, let at = raw["lastSeen"] as? Double else { continue }
-            let when = Date(timeIntervalSince1970: at)
-            if when > cutoff { seen[id] = SeenChat(title: title, app: app, lastSeen: when) }
+            seen[id] = SeenChat(title: title, app: app, lastSeen: Date(timeIntervalSince1970: at))
         }
+    }
+
+    /// A chat on screen, as an agent: thinking while it works, finished for ten minutes after, then resting.
+    private func agent(for chat: FrontChat) -> Agent {
+        let now = Date()
+        let title = seen[chat.key]?.title ?? (chat.title.isEmpty ? "A chat in \(chat.app)" : chat.title)
+        if chat.looksBusy {
+            return Agent(id: chat.key, title: title, project: chat.app, state: .thinking, step: "", lastActive: busySince[chat.key] ?? now, eggs: 0, helpers: 0)
+        }
+        if let done = doneAt[chat.key], now.timeIntervalSince(done) < 600 {
+            return Agent(id: chat.key, title: title, project: chat.app, state: .finished, step: "", lastActive: done, eggs: 0, helpers: 0)
+        }
+        return Agent(id: chat.key, title: title, project: chat.app, state: .resting, step: "", lastActive: now, eggs: 0, helpers: 0)
+    }
+
+    /// Every agent Perch can see right now: the chats on screen, then Claude Code on this Mac.
+    private var live: [Agent] {
+        let chats = open.map { agent(for: $0) }
+        let names = Set(chats.map { $0.title.lowercased() })
+        return chats + agents.filter { !names.contains($0.title.lowercased()) }
     }
 
     /// What Perch read from the app in front, as text, for checking by eye.
     private func seenReport() -> String {
-        guard let chat = front else { return "No AI app is in front. The app in front is \(lastFrontApp.isEmpty ? "not known yet" : lastFrontApp)." }
+        guard let chat = front ?? open.first else { return "Perch sees no chat in an AI app right now. Open a chat in Claude or ChatGPT." }
         var lines = [
             "App: \(chat.app) (\(chat.bundleId))",
             "Chat name Perch chose: \(chat.title.isEmpty ? "none" : chat.title)",
@@ -148,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "Window name: \(chat.windowTitle)",
             "Page name: \(chat.pageTitle)",
             "Page address: \(chat.pagePath)",
+            "Other chats found in the side list: \(chat.listed.count)",
             "Links (\(chat.links.count)):",
         ]
         lines.append(contentsOf: chat.links.prefix(14).map { "- \($0.title.prefix(34)) > \($0.path.prefix(26))" })
@@ -159,13 +216,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Forgets a chat and gives its bird back.
     private func forget(_ id: String) {
         seen[id] = nil
-        var stored = defaults.dictionary(forKey: "seenChats") ?? [:]
-        stored[id] = nil
-        defaults.set(stored, forKey: "seenChats")
         var given = birds
         given[id] = nil
         birds = given
-        if front.map({ chatId($0) }) == id { front = nil }
+        forgotten.insert(id)
+        if followId == id { followId = ""; defaults.set("", forKey: "follow") }
+        saveSeen()
     }
 
     // ---- One bird each: an agent keeps its bird, and no two share one until the kinds run out ----
@@ -185,17 +241,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return kind
     }
 
-    /// The agent the bird stands for: the chat you have open, else the busiest one on this Mac.
+    /// The agent the bird stands for: the one you chose, else the chat you have open, else whichever is busy.
     private var focus: Agent? {
-        if let chat = front, !chat.key.isEmpty {
-            let name = chat.title.lowercased()
-            if !name.isEmpty, let known = agents.first(where: { !$0.title.isEmpty && (name.contains($0.title.lowercased()) || $0.title.lowercased().contains(name)) }) { return known }
-            return Agent(id: chatId(chat), title: seen[chatId(chat)]?.title ?? chat.title, project: chat.app, state: chat.looksBusy ? .thinking : .resting, step: "", lastActive: Date(), eggs: 0, helpers: 0)
-        }
+        let all = live
+        if !followId.isEmpty, let chosen = all.first(where: { $0.id == followId }) { return chosen }
+        if let inFront = all.first(where: { $0.id == frontKey }) { return inFront }
         let rank: (AgentState) -> Int = { state in
             switch state { case .working: return 0; case .thinking: return 1; case .finished: return 2; case .resting: return 3 }
         }
-        return agents.min { (rank($0.state), -$0.lastActive.timeIntervalSince1970) < (rank($1.state), -$1.lastActive.timeIntervalSince1970) }
+        return all.min { (rank($0.state), -$0.lastActive.timeIntervalSince1970) < (rank($1.state), -$1.lastActive.timeIntervalSince1970) }
     }
 
     /// When one of the other agents finishes, the bird says so once.
@@ -225,21 +279,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lastEggs = agent.eggs
             lastState = agent.state
             // A different agent: its clocks start from what is known about it, not from the last one's.
-            thinkingSince = now
+            thinkingSince = agent.state == .thinking ? agent.lastActive : now
             finishedAt = agent.lastActive
         }
+        let isOpenChat = agent.id.hasPrefix("front:")
         if agent.eggs > lastEggs { eggUntil = now.addingTimeInterval(5) }
         lastEggs = agent.eggs
         let wasBusy = lastState == .working || lastState == .thinking
         let isBusy = agent.state == .working || agent.state == .thinking
         if isBusy && !wasBusy { onItUntil = now.addingTimeInterval(2.5); thinkingSince = now }
-        if agent.state == .thinking && lastState != .thinking { thinkingSince = now }
-        if agent.state == .finished && lastState != .finished { finishedAt = now }
+        if agent.state == .thinking && lastState != .thinking { thinkingSince = isOpenChat ? agent.lastActive : now }
+        if agent.state == .finished && lastState != .finished { finishedAt = isOpenChat ? agent.lastActive : now }
         lastState = agent.state
 
-        let isOpenChat = agent.id.hasPrefix("front:")
         var show = BirdShow(kind: kind(of: agent.id), mood: .asleep, line: "", eggs: agent.eggs, helpers: agent.helpers, friends: [])
-        show.friends = agents.filter { $0.id != agent.id && ($0.state == .working || $0.state == .thinking) }.prefix(3).map { kind(of: $0.id) }
+        show.friends = live.filter { $0.id != agent.id && ($0.state == .working || $0.state == .thinking) }.prefix(3).map { kind(of: $0.id) }
         switch agent.state {
         case .working:
             show.mood = .working
@@ -267,12 +321,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if now < onItUntil { show.mood = .onIt; show.line = "On it!" }
         if now < eggUntil && isBusy { show.mood = .egg; show.line = "Laid an egg!" }
-        if !show.line.isEmpty && show.line != agent.title && (agents.count > 1 || isOpenChat) { show.line = "\(agent.title): \(show.line)" }
+        if !show.line.isEmpty && show.line != agent.title && (live.count > 1 || isOpenChat) { show.line = "\(agent.title): \(show.line)" }
         if now < newsUntil { show.line = news }
         overlay.view.show = show
 
         statusItem.button?.image = birdImage(kind: show.kind, height: 18)
-        let busy = agents.filter { $0.state == .working || $0.state == .thinking }.count
+        let busy = live.filter { $0.state == .working || $0.state == .thinking }.count
         statusItem.button?.title = busy > 0 ? " \(busy)" : ""
     }
 
@@ -299,17 +353,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rows.append(row)
             listed.insert(agent.title.lowercased())
         }
-        let openId = front.flatMap { $0.key.isEmpty ? nil : chatId($0) }
         for (id, chat) in seen.sorted(by: { $0.value.lastSeen > $1.value.lastSeen }) where !listed.contains(chat.title.lowercased()) {
-            let isOpen = id == openId
-            let busy = isOpen && (front?.looksBusy ?? false)
+            let onScreen = open.first { $0.key == id }
+            let busy = onScreen?.looksBusy ?? false
+            let justDone = !busy && onScreen != nil && (doneAt[id].map { Date().timeIntervalSince($0) < 600 } ?? false)
             var row: [String: Any] = [
-                "id": id, "title": chat.title, "kind": kind(of: id), "mood": busy ? "thinking" : (isOpen ? "idle" : "asleep"),
-                "updated_at": stamps.string(from: chat.lastSeen), "where": chat.app, "seen": true, "open": isOpen,
+                "id": id, "title": chat.title, "kind": kind(of: id),
+                "mood": busy ? "thinking" : (justDone ? "done" : (onScreen != nil ? "idle" : "asleep")),
+                "updated_at": stamps.string(from: chat.lastSeen), "where": chat.app, "seen": true, "open": onScreen != nil,
                 "detail": ["steps": [], "helpers": [], "eggs": 0],
             ]
-            if busy { row["task_summary"] = "Working in the open chat" }
-            else { row["post_turn_summary"] = ["recent_action": isOpen ? "This is the chat you have open" : "Perch only sees a chat while it is open"] }
+            if busy { row["task_summary"] = "Working right now" }
+            else if justDone { row["post_turn_summary"] = ["recent_action": "Finished. Your turn"] }
+            else { row["post_turn_summary"] = ["recent_action": onScreen != nil ? "On screen and quiet" : "Not on screen right now"] }
             rows.append(row)
         }
         center.push(["agents": rows, "info": ["access": watcher.isAllowed, "place": overlay.place.rawValue, "front": front?.title ?? "", "report": String(seenReport().prefix(3000))]])
@@ -335,12 +391,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             watcher.ask()
         case "forget":
             if let id = message["id"] as? String { forget(id); refreshBird(); pushCenter() }
+        case "follow":
+            setFollow(message["id"] as? String ?? "")
         case "copySeen":
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(seenReport(), forType: .string)
         default:
             break
         }
+    }
+
+    /// Clicking the bird: choose which agent it shows, or open the control center.
+    private func showBirdMenu() {
+        let menu = NSMenu()
+        let header = NSMenuItem(title: "Show on the bird", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        let auto = NSMenuItem(title: "The chat I have open", action: #selector(pickFollow(_:)), keyEquivalent: "")
+        auto.target = self
+        auto.representedObject = ""
+        auto.state = followId.isEmpty ? .on : .off
+        menu.addItem(auto)
+        for agent in live.prefix(12) {
+            let label: String
+            switch agent.state {
+            case .working, .thinking: label = "Working now"
+            case .finished: label = "Finished"
+            case .resting: label = "Quiet"
+            }
+            let item = NSMenuItem(title: "\(agent.title)  ·  \(label)", action: #selector(pickFollow(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = agent.id
+            item.image = birdImage(kind: kind(of: agent.id), height: 20)
+            item.state = followId == agent.id ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let open = NSMenuItem(title: "Open the control center", action: #selector(openCenter), keyEquivalent: "")
+        open.target = self
+        menu.addItem(open)
+        menu.popUp(positioning: nil, at: NSPoint(x: 16, y: BirdView.bubbleHeight + 6), in: overlay.view)
+    }
+
+    @objc private func pickFollow(_ sender: NSMenuItem) { setFollow(sender.representedObject as? String ?? "") }
+
+    private func setFollow(_ id: String) {
+        followId = id
+        defaults.set(id, forKey: "follow")
+        refreshBird()
     }
 
     @objc private func openCenter() {
