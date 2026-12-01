@@ -99,7 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         center.onMessage = { [weak self] message in self?.handle(message) }
         buildMainMenu()
         NSApp.applicationIconImage = appIcon()
-        openCenter()
+        // The Perch window opens by itself only the first time; after that the bird is the way in.
+        if !defaults.bool(forKey: "welcomed") { defaults.set(true, forKey: "welcomed"); openCenter() }
 
         timers.append(Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
             guard let self = self else { return }
@@ -148,8 +149,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // ---- Reading: the chat on screen in every AI app ----
+    /// Watching the screen (which chat you have open) is optional and off unless you turn it on: it is the only part
+    /// that needs a Mac permission, and it costs the most. Everything else comes from the chats' own reports.
+    private var watchScreen: Bool { defaults.bool(forKey: "watchScreen") }
+
     private func watchFront() {
-        guard watcher.isAllowed, !isWatching else { return }
+        guard watchScreen, watcher.isAllowed, !isWatching else { return }
         isWatching = true
         watchQueue.async { [weak self] in
             guard let self = self else { return }
@@ -273,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var focus: Agent? {
         let all = live
         if !followId.isEmpty, let chosen = all.first(where: { $0.id == followId }) { return chosen }
-        if let inFront = all.first(where: { $0.id == frontKey }) { return inFront }
+        if watchScreen, let inFront = all.first(where: { $0.id == frontKey }) { return inFront }
         let rank: (AgentState) -> Int = { state in
             switch state { case .needsYou: return 0; case .working: return 1; case .thinking: return 2; case .finished: return 3; case .resting: return 4 }
         }
@@ -534,7 +539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Why Perch can't see which chat is open, in plain words, or "" when it can.
     private func accessReason() -> String {
-        if watcher.isAllowed { return "" }
+        if !watchScreen || watcher.isAllowed { return "" }
         if !runsFromApplications { return "Perch is running from Downloads, so your Mac ignores its permission. Fix it moves Perch to Applications." }
         return "Perch can't see which chat is open yet. Fix it clears the old permission and asks again."
     }
@@ -637,7 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ])
         }
         center.push(["agents": rows, "info": [
-            "access": watcher.isAllowed, "accessWhy": accessReason(), "place": overlay.place.rawValue, "front": seen[frontKey]?.title ?? "",
+            "access": watcher.isAllowed || !watchScreen, "watchScreen": watchScreen, "accessWhy": accessReason(), "place": overlay.place.rawValue, "front": seen[frontKey]?.title ?? "",
             "report": String(seenReport().prefix(3000)), "reports": reports.status, "hasKey": !reports.key.isEmpty,
             "size": defaults.string(forKey: "size") == "small" ? "small" : "normal",
         ]])
@@ -684,6 +689,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pushCenter()
         case "access":
             watcher.ask()
+        case "watchScreen":
+            let on = message["on"] as? Bool ?? false
+            defaults.set(on, forKey: "watchScreen")
+            if !on { open = []; frontKey = "" } else if !watcher.isAllowed { fixAccess() }
+            afterNews()
         case "fixAccess":
             fixAccess()
         case "key":

@@ -179,7 +179,7 @@ final class FlockView: NSView {
 
         // Two quiet buttons at the bottom.
         let linkFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        let follow = "Follow the chat I have open" as NSString
+        let follow = "Show the busiest chat" as NSString
         let followW = ceil(follow.size(withAttributes: [.font: linkFont]).width)
         followRect = NSRect(x: 16, y: bounds.height - 38, width: followW, height: 24)
         follow.draw(at: NSPoint(x: followRect.minX, y: followRect.minY + 4), withAttributes: [.font: linkFont, .foregroundColor: wood])
