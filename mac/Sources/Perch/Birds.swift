@@ -280,3 +280,20 @@ func birdImage(kind: String, height: CGFloat) -> NSImage {
         return true
     }
 }
+
+/// The Dock picture: the chicken on a square of sky.
+func appIcon() -> NSImage {
+    let side: CGFloat = 256
+    return NSImage(size: NSSize(width: side, height: side), flipped: true) { rect in
+        guard let ctx = NSGraphicsContext.current?.cgContext, let s = species("chicken") else { return false }
+        let ground = NSBezierPath(roundedRect: rect.insetBy(dx: 12, dy: 12), xRadius: 48, yRadius: 48)
+        hexColor("#bfe0f5").setFill()
+        ground.fill()
+        ctx.setShouldAntialias(false)
+        let unit: CGFloat = 9
+        let p = Painter(ctx: ctx, unit: unit).moved((side / unit - 16) / 2, (side / unit - 20) / 2)
+        drawBody(p, s, rows: 0..<20)
+        drawEyes(p, s, .open, glance: 0)
+        return true
+    }
+}

@@ -4,7 +4,7 @@ import AppKit
 // never takes a click, and either follows your cursor or sits at the top of the screen.
 
 enum Place: String {
-    case cursor, top, hidden
+    case cursor, top, corner, hidden
 }
 
 /// What the bird shows right now.
@@ -24,8 +24,13 @@ final class BirdView: NSView {
     static let bubbleHeight: CGFloat = 30
     static let size = NSSize(width: CGFloat(sceneWidth) * unit, height: CGFloat(sceneHeight) * unit + bubbleHeight)
 
+    /// Called when the bird is clicked (only possible while it sits still).
+    var onClick: (() -> Void)?
+
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
+    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
@@ -88,6 +93,8 @@ final class Overlay {
 
     private func apply() {
         if place == .hidden { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
+        // By the cursor the bird can't be caught, so clicks pass through it. Sitting still, a click opens Perch.
+        panel.ignoresMouseEvents = place == .cursor
         hasSpot = false
     }
 
@@ -107,6 +114,9 @@ final class Overlay {
         case .top:
             guard let screen = NSScreen.main else { return .zero }
             return NSPoint(x: screen.frame.midX - CGFloat(13) * BirdView.unit, y: screen.visibleFrame.maxY - size.height)
+        case .corner:
+            guard let screen = NSScreen.main else { return .zero }
+            return NSPoint(x: screen.visibleFrame.maxX - size.width - 12, y: screen.visibleFrame.minY + 12)
         }
     }
 

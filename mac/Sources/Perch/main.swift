@@ -6,6 +6,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let reader = AgentReader()
     private let overlay = Overlay()
+    private let home = HomeWindow()
     private var statusItem: NSStatusItem!
     private var agents: [Agent] = []
     private var timers: [Timer] = []
@@ -29,6 +30,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         overlay.place = Place(rawValue: defaults.string(forKey: "place") ?? "") ?? .cursor
+        overlay.view.onClick = { [weak self] in self?.home.show() }
+        home.setPlace(overlay.place)
+        home.onPlace = { [weak self] place in self?.setPlace(place) }
+        home.onQuit = { NSApp.terminate(nil) }
+        buildMainMenu()
+        NSApp.applicationIconImage = appIcon()
+        openHome()
 
         timers.append(Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.overlay.glide() })
         timers.append(Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
@@ -55,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.agents = found
                 self.giveBirds()
                 self.refreshBird()
+                if self.home.window.isVisible { self.home.update(agents: found) { [weak self] agent in self?.kind(of: agent) ?? "chicken" } }
             }
         }
     }
@@ -186,7 +195,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(plain("Where the bird sits"))
-        for (place, title) in [(Place.cursor, "By my cursor"), (Place.top, "Top of the screen"), (Place.hidden, "Hidden")] {
+        let open = NSMenuItem(title: "Open Perch", action: #selector(openHome), keyEquivalent: "")
+        open.target = self
+        menu.insertItem(open, at: 0)
+        menu.insertItem(.separator(), at: 1)
+        for (place, title) in [(Place.cursor, "By my cursor"), (Place.top, "Top of the screen"), (Place.corner, "Bottom right corner"), (Place.hidden, "Hidden")] {
             let item = NSMenuItem(title: title, action: #selector(pickPlace(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = place.rawValue
@@ -213,8 +226,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func pickPlace(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let place = Place(rawValue: raw) else { return }
+        setPlace(place)
+    }
+
+    private func setPlace(_ place: Place) {
         overlay.place = place
-        defaults.set(raw, forKey: "place")
+        defaults.set(place.rawValue, forKey: "place")
+        home.setPlace(place)
+    }
+
+    @objc private func openHome() {
+        home.update(agents: agents) { [weak self] agent in self?.kind(of: agent) ?? "chicken" }
+        home.show()
+    }
+
+    /// Clicking the Dock icon brings the Perch window back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openHome()
+        return true
+    }
+
+    /// Right-clicking the Dock icon: the same few controls.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        for (place, title) in [(Place.cursor, "Bird by my cursor"), (Place.top, "Bird at the top of the screen"), (Place.corner, "Bird in the bottom right corner"), (Place.hidden, "Hide the bird")] {
+            let item = NSMenuItem(title: title, action: #selector(pickPlace(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = place.rawValue
+            item.state = overlay.place == place ? .on : .off
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /// The menu at the top of the screen while Perch is in front, so Cmd+Q works like any app.
+    private func buildMainMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        main.addItem(appItem)
+        let appMenu = NSMenu()
+        let open = NSMenuItem(title: "Open Perch", action: #selector(openHome), keyEquivalent: "o")
+        open.target = self
+        appMenu.addItem(open)
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: "Quit Perch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appItem.submenu = appMenu
+        NSApp.mainMenu = main
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
@@ -223,5 +280,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.regular)
 app.run()
