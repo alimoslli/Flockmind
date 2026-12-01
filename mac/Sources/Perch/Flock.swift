@@ -11,6 +11,8 @@ struct FlockRow {
     var name: String
     /// What it is doing, in a few words ("Changing auth.ts · 4 min", "Needs your OK", "Done").
     var line: String
+    /// What its helpers are out doing.
+    var jobs: [String]
     var eggs: Int
     var helpers: Int
     var needsYou: Bool
@@ -141,7 +143,10 @@ final class FlockView: NSView {
                                         withAttributes: [.font: small, .foregroundColor: lineColor, .paragraphStyle: style])
             var counts: [String] = []
             if row.eggs > 0 { counts.append(row.eggs == 1 ? "1 egg today" : "\(row.eggs) eggs today") }
-            if row.helpers > 0 { counts.append(row.helpers == 1 ? "1 helper out" : "\(row.helpers) helpers out") }
+            if row.helpers > 0 {
+                if let job = row.jobs.first { counts.append(row.jobs.count > 1 ? "Helpers: \(job) +\(row.jobs.count - 1)" : "Helper: \(job)") }
+                else { counts.append(row.helpers == 1 ? "1 helper out" : "\(row.helpers) helpers out") }
+            }
             if !counts.isEmpty {
                 (counts.joined(separator: " · ") as NSString).draw(in: NSRect(x: textX, y: rect.minY + 45, width: textW, height: 15),
                                                                    withAttributes: [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: soft, .paragraphStyle: style])

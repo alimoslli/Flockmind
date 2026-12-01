@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clean, cloudId, next, stepLine } from './report.mjs'
 
-test('a step line is a name or a fixed phrase, never a path, a command or a message', () => {
-  assert.equal(stepLine('Read', { file_path: '/Users/me/secret-project/src/auth.ts' }), 'Reading auth.ts')
+test('a step line says the kind of work, never a file name, a path, a command or a message', () => {
+  assert.equal(stepLine('Read', { file_path: '/Users/me/secret-project/src/auth.ts' }), 'Reading the code')
+  assert.equal(stepLine('Read', { file_path: '/x/instagram.png' }), 'Looking at a picture')
+  assert.equal(stepLine('Agent', { description: 'Review the login flow', prompt: 'private words' }), 'Sent a helper: Review the login flow')
   assert.equal(stepLine('Bash', { command: 'curl -H "Authorization: Bearer sk-live-abcdef123456" https://x.test', description: 'Run the tests' }), 'Run the tests')
   assert.equal(stepLine('Bash', { command: 'rm -rf build' }), 'Running a command')
   assert.equal(stepLine('mcp__Gmail__send_message', { body: 'private words' }), 'Using Gmail')
@@ -30,7 +32,7 @@ test('sending starts a turn, steps are spaced out, tasks are eggs, helpers come 
   r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/a/b.ts' } }, t + 1000)
   assert.equal(r.send, false, 'a step right after a report waits')
   r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: '/a/c.ts' } }, t + 16_000)
-  assert.deepEqual([r.send, r.notes.line], [true, 'Changing c.ts'])
+  assert.deepEqual([r.send, r.notes.line], [true, 'Writing code'])
 
   r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { description: 'x' } }, t + 17_000)
   assert.deepEqual([r.send, r.notes.helpers], [true, 1])
@@ -86,4 +88,22 @@ test('the chat name comes from the chat record: your name for it first, else Cla
   writeFileSync(f, [JSON.stringify({ type: 'ai-title', aiTitle: 'Fix the login page' }), JSON.stringify({ type: 'custom-title', customTitle: 'LF COO' })].join('\n'))
   assert.equal(await chatTitle(f), 'LF COO')
   assert.equal(await chatTitle('/no/such/file'), '')
+})
+
+test('the chat\'s own task and its helpers\' jobs say what it is doing', async () => {
+  const { next } = await import('./report.mjs')
+  let t = 5_000_000
+  let r = next({}, { hook_event_name: 'UserPromptSubmit' }, t)
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'TaskCreate', tool_input: { subject: 'Fix the sign', activeForm: 'Fixing the sign' } }, t + 1)
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'TaskCreate', tool_input: { subject: 'Ship it', activeForm: 'Shipping it' } }, t + 2)
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '2', status: 'in_progress' } }, t + 3)
+  assert.deepEqual([r.send, r.notes.task], [true, 'Shipping it'])
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'TodoWrite', tool_input: { todos: [{ content: 'Write tests', activeForm: 'Writing tests', status: 'in_progress' }] } }, t + 4)
+  assert.equal(r.notes.task, 'Writing tests')
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { description: 'Check the Mac build' } }, t + 5)
+  assert.deepEqual(r.notes.jobs, ['Check the Mac build'])
+  r = next(r.notes, { hook_event_name: 'SubagentStop' }, t + 6)
+  assert.deepEqual(r.notes.jobs, [])
+  r = next(r.notes, { hook_event_name: 'Stop' }, t + 7)
+  assert.equal(r.notes.task, '')
 })

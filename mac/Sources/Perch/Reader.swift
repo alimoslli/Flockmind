@@ -25,6 +25,10 @@ struct Agent {
     var eggs: Int
     /// Side jobs out right now.
     var helpers: Int
+    /// The task on its own list it is working on now ("" when it hasn't said).
+    var task: String = ""
+    /// What its helpers are out doing.
+    var jobs: [String] = []
 }
 
 private let freshSeconds: TimeInterval = 120

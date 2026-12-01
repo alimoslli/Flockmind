@@ -35,6 +35,8 @@ struct BirdShow {
     var eggs = 0
     var helpers = 0
     var card: Card?
+    /// Other chats beside it on the branch: the ones that need you first, then busy ones. At most three.
+    var friends: [(id: String, kind: String, needs: Bool)] = []
 }
 
 final class BirdView: NSView {
@@ -42,6 +44,8 @@ final class BirdView: NSView {
     var tick = 0 { didSet { needsDisplay = true } }
     /// The bird was clicked.
     var onBird: (() -> Void)?
+    /// One of the other chats on the branch was clicked.
+    var onFriend: ((String) -> Void)?
     /// A card's button was clicked.
     var onCardButton: ((Card) -> Void)?
     /// You let go after dragging it up or down, with where its window now is.
@@ -83,7 +87,16 @@ final class BirdView: NSView {
             return
         }
         let point = convert(event.locationInWindow, from: nil)
-        if let card = show.card, buttonRect.contains(point) { onCardButton?(card) } else if point.y < BirdView.birdHeight + 12 { onBird?() }
+        if let card = show.card, buttonRect.contains(point) { onCardButton?(card); return }
+        // The other chats sit 9 squares apart, after the helpers, from square 24 on.
+        let unit = BirdView.unit
+        let firstFriend = CGFloat(show.helpers > 0 ? 24 + min(show.helpers, 2) * 9 : 24)
+        let cellX = point.x / unit
+        if point.y > 14 * unit && point.y < 28 * unit && cellX >= firstFriend {
+            let index = Int((cellX - firstFriend) / 9)
+            if index < show.friends.count { onFriend?(show.friends[index].id); return }
+        }
+        if point.y < BirdView.birdHeight + 12 { onBird?() }
     }
 
     private let wood = hexColor("#8a5a34")
@@ -103,7 +116,8 @@ final class BirdView: NSView {
 
         // The bird, its eggs and its helpers.
         ctx.setShouldAntialias(false)
-        drawScene(ctx, unit: unit, kind: show.kind, mood: show.mood, tick: tick, eggs: show.eggs, helpers: show.helpers, friends: [])
+        drawScene(ctx, unit: unit, kind: show.kind, mood: show.mood, tick: tick, eggs: show.eggs, helpers: show.helpers,
+                  friends: show.friends.map { $0.kind }, needy: show.friends.filter { $0.needs }.count)
 
         // A ring round the bird for the two moments that matter: amber and blinking when an agent needs you, green when one is done.
         ctx.setShouldAntialias(true)

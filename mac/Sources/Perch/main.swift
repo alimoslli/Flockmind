@@ -84,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Older versions had other places for the bird: anything unknown is now "pinned".
         overlay.place = Place(rawValue: defaults.string(forKey: "place") ?? "") ?? .pinned
         overlay.view.onBird = { [weak self] in self?.toggleFlock() }
+        overlay.view.onFriend = { [weak self] id in self?.follow(id) }
         flock.view.onPick = { [weak self] id in self?.follow(id); self?.flock.hide() }
         flock.view.onOpen = { [weak self] id in self?.flock.hide(); self?.openChat(id) }
         flock.view.onFollowFront = { [weak self] in self?.follow(""); self?.flock.hide() }
@@ -238,7 +239,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         default: state = quiet < 600 ? .finished : .resting
         }
         return Agent(id: id, title: title, project: report.project, state: state, step: report.line,
-                     lastActive: state == .working ? report.since : report.at, eggs: report.eggs, helpers: report.helpers)
+                     lastActive: state == .working ? report.since : report.at, eggs: report.eggs, helpers: report.helpers,
+                     task: state == .working || state == .needsYou ? report.task : "", jobs: state == .working ? report.jobs : [])
     }
 
     /// A chat on screen, as an agent: thinking while it works, finished for ten minutes after, then resting.
@@ -409,18 +411,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch agent.state {
         case .needsYou:
             show.mood = .needsYou
-        case .working where !agent.step.isEmpty && now.timeIntervalSince(stepAt) < 8:
-            show.mood = .working
-            show.sign = short(agent.step, 26)
         case .working, .thinking:
-            // A long wait is never one still picture: a few small habits, and how long it has been.
+            // The sign takes turns between the most telling things it knows: the task the chat is on, what its
+            // helpers are doing, its latest step, and how long it has been. The bird keeps small habits meanwhile.
             let waited = now.timeIntervalSince(busyFrom)
-            let habits: [(Mood, String)] = [(.thinking, "Thinking"), (.peck, "Snack break"), (.hum, "Humming"), (.stretch, "Quick stretch")]
-            let turn = Int(waited / 9)
-            let pick = habits[turn % habits.count]
             let minutes = Int(waited / 60)
-            show.mood = pick.0
-            show.sign = minutes >= 1 && turn % 2 == 1 ? "\(minutes) \(minutes == 1 ? "minute" : "minutes") so far" : pick.1
+            var says: [String] = []
+            if !agent.task.isEmpty { says.append(agent.task) }
+            if let job = agent.jobs.first { says.append(agent.jobs.count > 1 ? "Helpers: \(job) +\(agent.jobs.count - 1)" : "Helper: \(job)") }
+            if !agent.step.isEmpty && agent.step != agent.task && !agent.step.hasPrefix("Sent a helper") { says.append(agent.step) }
+            if minutes >= 1 { says.append("\(minutes) \(minutes == 1 ? "minute" : "minutes") so far") }
+            if says.isEmpty { says.append(agent.state == .thinking ? "Thinking" : "Working") }
+            let turn = Int(waited / 6)
+            show.sign = short(says[turn % says.count], 30)
+            let habits: [Mood] = agent.state == .working ? [.working, .working, .peck, .working, .hum] : [.thinking, .peck, .thinking, .stretch]
+            show.mood = habits[Int(waited / 9) % habits.count]
         case .finished:
             show.mood = now.timeIntervalSince(agent.lastActive) < 30 ? .done : .waiting
             show.sign = agent.eggs > 0 ? "Done · \(agent.eggs) \(agent.eggs == 1 ? "egg" : "eggs") today" : "Done. Your turn"
@@ -431,6 +436,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if now < onItUntil { show.mood = .onIt; show.sign = "On it!" }
         if now < eggUntil && isBusy { show.mood = .egg; show.sign = "Task done" }
         if card != nil { show.sign = ""; show.name = "" }
+        // Other chats on the branch beside it: any that need you first, then the ones working.
+        let others = live.filter { $0.id != agent.id }
+        let needy = others.filter { $0.state == .needsYou }
+        let busy = others.filter { $0.state == .working || $0.state == .thinking }
+        show.friends = (needy.map { (id: $0.id, kind: kind(of: $0.id), needs: true) } + busy.map { (id: $0.id, kind: kind(of: $0.id), needs: false) }).prefix(3).map { $0 }
         if let card = card, card.kind == .needs { show.mood = .needsYou }
         overlay.view.show = show
 
@@ -469,9 +479,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let line: String
             switch agent.state {
             case .needsYou:
-                mood = .needsYou; line = "Needs your OK"
+                mood = .needsYou; line = agent.task.isEmpty ? "Needs your OK" : "Needs your OK · \(agent.task)"
             case .working:
-                mood = .working; line = (agent.step.isEmpty ? "Working" : agent.step) + (minutes >= 1 ? " · \(minutes) min" : "")
+                mood = .working
+                line = (!agent.task.isEmpty ? agent.task : (agent.step.isEmpty ? "Working" : agent.step)) + (minutes >= 1 ? " · \(minutes) min" : "")
             case .thinking:
                 mood = .thinking; line = minutes >= 1 ? "Thinking · \(minutes) min" : "Thinking"
             case .finished:
@@ -479,7 +490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .resting:
                 mood = .asleep; line = agent.step.isEmpty ? "Resting" : "Resting · last: \(agent.step)"
             }
-            return FlockRow(id: agent.id, kind: kind(of: agent.id), mood: mood, name: agent.title, line: line, eggs: agent.eggs, helpers: agent.helpers,
+            return FlockRow(id: agent.id, kind: kind(of: agent.id), mood: mood, name: agent.title, line: line, jobs: agent.jobs, eggs: agent.eggs, helpers: agent.helpers,
                             needsYou: agent.state == .needsYou, working: agent.state == .working || agent.state == .thinking, onBranch: agent.id == onBranch)
         }
         let working = all.filter { $0.state == .working || $0.state == .thinking }.count

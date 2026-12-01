@@ -155,7 +155,8 @@ private func drawWings(_ p: Painter, _ s: Species, up: Bool) {
 
 /// The bird in its scene. `tick` moves on about seven times a second.
 /// `eggs` are finished tasks (up to four drawn). `helpers` are side jobs out right now, each a small copy of the bird.
-func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: Int, eggs: Int, helpers: Int, friends: [String] = []) {
+/// `friends` are other chats shown beside it on the branch; the first `needy` of them need you and wave a flag.
+func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: Int, eggs: Int, helpers: Int, friends: [String] = [], needy: Int = 0) {
     guard let s = species(kind) else { return }
     let scene = Painter(ctx: ctx, unit: unit)
     let grey = hexColor("#7d8797")
@@ -265,6 +266,11 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
         let small = scene.moved(CGFloat(friendX), 18 + lift, scale: 0.5)
         drawBody(small, friend, rows: 0..<20)
         drawEyes(small, friend, .open, glance: 2)
+        // A chat that needs you: an orange "!" over its head, blinking.
+        if i < needy && tick % 6 < 4 {
+            scene.cell(friendX + 3, 11, 2, 4, orange)
+            scene.cell(friendX + 3, 16, 2, 1, orange)
+        }
         friendX += 9
     }
 

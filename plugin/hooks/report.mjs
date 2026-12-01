@@ -33,19 +33,53 @@ export function perchKey(env, readMacKey = () => readFileSync(MAC_KEY, 'utf8')) 
   try { return readMacKey().trim() || null } catch { return null }
 }
 
-/** One step, said plainly. Only names and fixed phrases. */
+/** One step, said the way a person would: what kind of work, never a file's name or a command. */
 export function stepLine(tool, input = {}) {
-  const file = p => (typeof p === 'string' && p ? basename(p).slice(0, 60) : 'a file')
+  const kind = p => {
+    const ext = typeof p === 'string' ? (p.split('.').pop() ?? '').toLowerCase() : ''
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg'].includes(ext)) return 'picture'
+    if (['pdf', 'docx', 'doc', 'pptx', 'xlsx', 'csv'].includes(ext)) return 'document'
+    if (['md', 'txt', 'rst'].includes(ext)) return 'notes'
+    if (['mp4', 'mov', 'mp3', 'wav', 'm4a'].includes(ext)) return 'media'
+    return 'code'
+  }
   switch (tool) {
-    case 'Read': return `Reading ${file(input.file_path)}`
-    case 'Edit': case 'MultiEdit': case 'Write': case 'NotebookEdit': return `Changing ${file(input.file_path ?? input.notebook_path)}`
+    case 'Read': return { picture: 'Looking at a picture', document: 'Reading a document', notes: 'Reading notes', media: 'Checking a recording', code: 'Reading the code' }[kind(input.file_path)]
+    case 'Edit': case 'MultiEdit': case 'Write': case 'NotebookEdit': return { picture: 'Making a picture', document: 'Writing a document', notes: 'Writing notes', media: 'Editing a recording', code: 'Writing code' }[kind(input.file_path ?? input.notebook_path)]
     case 'Bash': return typeof input.description === 'string' && input.description ? clean(input.description) : 'Running a command'
-    case 'Grep': case 'Glob': return 'Searching the project'
-    case 'WebSearch': case 'WebFetch': return 'Looking something up'
-    case 'Agent': case 'Task': return 'Sent a helper'
-    case 'TaskCreate': case 'TaskUpdate': case 'TodoWrite': return 'Updating its plan'
+    case 'Grep': case 'Glob': return 'Searching the code'
+    case 'WebSearch': return 'Researching online'
+    case 'WebFetch': return 'Reading a web page'
+    case 'Agent': case 'Task': return input.description ? `Sent a helper: ${short(input.description)}` : 'Sent a helper'
+    case 'Skill': return 'Following a playbook'
+    case 'TaskCreate': case 'TaskUpdate': case 'TodoWrite': return 'Planning the next steps'
     default: return typeof tool === 'string' && tool.startsWith('mcp__') ? `Using ${tool.split('__')[1]?.replace(/_/g, ' ') ?? 'a connector'}` : 'Working'
   }
+}
+
+/** A task or helper name, cleaned and kept short. */
+const short = text => clean(String(text ?? '')).slice(0, 60)
+
+/** Keeps track of the chat's own to-do list and the jobs it gave its helpers: the most telling words it has. */
+export function notePlan(n, tool, input = {}) {
+  const tasks = { ...(n.tasks ?? {}) }
+  if (tool === 'TaskCreate') {
+    n.made = (n.made ?? 0) + 1
+    tasks[String(n.made)] = short(input.activeForm || input.subject)
+  }
+  if (tool === 'TaskUpdate') {
+    const id = String(input.taskId ?? '')
+    if (input.activeForm || input.subject) tasks[id] = short(input.activeForm || input.subject)
+    if (input.status === 'in_progress' && tasks[id]) { n.task = tasks[id]; n.taskId = id }
+    if ((input.status === 'completed' || input.status === 'deleted') && n.taskId === id) { n.task = ''; n.taskId = '' }
+  }
+  if (tool === 'TodoWrite' && Array.isArray(input.todos)) {
+    const now = input.todos.find(t => t?.status === 'in_progress')
+    n.task = now ? short(now.activeForm || now.content) : ''
+  }
+  if ((tool === 'Agent' || tool === 'Task') && input.description) n.jobs = [...(n.jobs ?? []), short(input.description)].slice(-5)
+  // Only the last 30 task names are kept, on this computer, to name the one being worked on.
+  n.tasks = Object.fromEntries(Object.entries(tasks).slice(-30))
 }
 
 /** Keeps a line short and free of links, emails, long numbers and anything shaped like a key. */
@@ -102,6 +136,7 @@ export function next(notes, event, now) {
   let send = false
   switch (event.hook_event_name) {
     case 'UserPromptSubmit':
+      n.task = ''; n.jobs = []
       // Eggs are kept for the day, across messages, so a long day of work shows.
       if (n.day !== dayOf(now)) Object.assign(n, { eggs: 0, total: 0, done: [], day: dayOf(now) })
       Object.assign(n, { state: 'working', line: 'On it', helpers: 0, since: now })
@@ -111,6 +146,9 @@ export function next(notes, event, now) {
       const wasWorking = n.state === 'working'
       n.state = 'working'
       n.line = stepLine(event.tool_name, event.tool_input)
+      const before = n.task
+      notePlan(n, event.tool_name, event.tool_input ?? {})
+      if (n.task !== before) send = true
       if (event.tool_name === 'Agent' || event.tool_name === 'Task') { n.helpers += 1; send = true }
       if (!wasWorking || now - n.sentAt >= STEP_EVERY_MS) send = true
       break
@@ -134,6 +172,7 @@ export function next(notes, event, now) {
     case 'SubagentStop':
       // A helper coming back with its work done is a finished task too.
       if (n.helpers > 0) n.helpers -= 1
+      n.jobs = (n.jobs ?? []).slice(1)
       n.eggs += 1; n.line = 'A helper finished'; send = true
       break
     case 'Notification':
@@ -141,7 +180,7 @@ export function next(notes, event, now) {
       if (/permission|approv/i.test(String(event.message ?? ''))) { n.state = 'needs'; n.line = 'Needs your OK'; send = true }
       break
     case 'Stop':
-      Object.assign(n, { state: 'done', line: '', helpers: 0 })
+      Object.assign(n, { state: 'done', line: '', helpers: 0, task: '', jobs: [] })
       send = true
       break
   }
@@ -177,7 +216,7 @@ async function main() {
   const body = {
     id, app: 'Claude Code', where: cloud ? 'cloud' : 'computer',
     project: typeof event.cwd === 'string' ? basename(event.cwd).slice(0, 60) : '',
-    title: n.title ?? '', state: n.state, line: n.line, eggs: n.eggs, total: n.total, helpers: n.helpers, since: n.since, at: now,
+    title: n.title ?? '', state: n.state, line: n.line, task: n.task ?? '', jobs: (n.jobs ?? []).slice(0, 3), eggs: n.eggs, total: n.total, helpers: n.helpers, since: n.since, at: now,
   }
   await fetch(`${base}/api/report`, {
     method: 'POST',

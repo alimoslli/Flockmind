@@ -1,7 +1,8 @@
 // The Perch service: a small relay. Agents tell it what they are doing; your Perch app asks it what they said.
 //
 // It keeps only the last report from each agent, and only in memory: nothing is written to a disk or a database.
-// A report is an id, a state, one short step line and a few counts. It never holds what you or an agent wrote.
+// A report is an id, the chat's name, a state, the task it's on, its helpers' jobs, one short step line and a few counts.
+// It never holds what you wrote, a command, a path or a file's contents.
 // Every call needs your Perch key. The service itself only knows the key's fingerprint (PERCH_KEY_SHA256).
 const crypto = require('node:crypto')
 
@@ -56,6 +57,8 @@ module.exports = async (req, res) => {
       title: short(b.title, 60) || (before && before.title) || '',
       state: b.state,
       line: short(b.line, 100),
+      task: short(b.task, 80),
+      jobs: Array.isArray(b.jobs) ? b.jobs.slice(0, 3).map(j => short(j, 60)).filter(Boolean) : [],
       eggs: count(b.eggs, 999),
       total: count(b.total, 999),
       helpers: count(b.helpers, 99),

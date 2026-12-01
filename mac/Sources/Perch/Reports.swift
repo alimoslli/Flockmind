@@ -10,6 +10,9 @@ struct Report {
     var project: String
     /// The chat's own name, as the chat reported it.
     var title: String
+    /// The task on its own list it is working on now, and the jobs its helpers are out on.
+    var task: String
+    var jobs: [String]
     /// "working", "needs" (it needs your OK) or "done".
     var state: String
     var line: String
@@ -76,6 +79,8 @@ final class ReportReader {
                         isCloud: (row["where"] as? String) == "cloud",
                         project: row["project"] as? String ?? "",
                         title: row["title"] as? String ?? "",
+                        task: row["task"] as? String ?? "",
+                        jobs: row["jobs"] as? [String] ?? [],
                         state: state,
                         line: row["line"] as? String ?? "",
                         eggs: Int(number(row["eggs"])),
