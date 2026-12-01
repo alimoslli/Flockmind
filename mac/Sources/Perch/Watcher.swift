@@ -22,6 +22,10 @@ struct FrontChat {
     var links: [(title: String, path: String)] = []
     var bottom: [String] = []
     var hasStop = false
+    /// A fingerprint of the words near the bottom of the chat, to notice when they are changing.
+    var fingerprint = 0
+    /// Whether those words have kept changing over the last few seconds: an answer is being written.
+    var isChanging = false
     /// Whether this app is the one in front.
     var isFront = false
     /// The other chats named in the app's side list: their name and their own key.
@@ -30,6 +34,8 @@ struct FrontChat {
 
 final class FrontWatcher {
     private var opened = Set<pid_t>()
+    private var lastFingerprint: [String: Int] = [:]
+    private var changes: [String: [Date]] = [:]
 
     var isAllowed: Bool { AXIsProcessTrusted() }
 
@@ -132,11 +138,22 @@ final class FrontWatcher {
         }
 
         let busyWords = ["thinking", "working", "pondering", "running", "generating", "searching", "reading", "writing", "analyzing"]
-        chat.looksBusy = chat.hasStop || chat.bottom.contains { line in
+        let saysBusy = chat.bottom.contains { line in
             let low = line.lowercased()
             if low.hasPrefix("[button]") { return false }
             return low.contains("to interrupt") || (low.count < 40 && busyWords.contains { low.hasPrefix($0) })
         }
+        // A third sign that needs no knowledge of the app: the words at the end of the chat keep changing,
+        // as they do while an answer is written or a timer counts. Three changes in twelve seconds, the last one fresh.
+        if !chat.key.isEmpty {
+            let now = Date()
+            if let before = lastFingerprint[chat.key], before != chat.fingerprint { changes[chat.key, default: []].append(now) }
+            lastFingerprint[chat.key] = chat.fingerprint
+            let recent = (changes[chat.key] ?? []).filter { now.timeIntervalSince($0) < 12 }
+            changes[chat.key] = recent
+            if let last = recent.last { chat.isChanging = recent.count >= 3 && now.timeIntervalSince(last) < 5 }
+        }
+        chat.looksBusy = chat.hasStop || saysBusy || chat.isChanging
         return chat
     }
 
@@ -183,39 +200,45 @@ final class FrontWatcher {
         }
     }
 
-    /// Looks at what sits along the bottom of the window, where chat apps keep the box you type in:
-    /// a "stop" button or a "Thinking" line there means the agent is working.
+    /// Looks at what sits along the bottom of the window, where chat apps keep the box you type in and the end
+    /// of the conversation: a "stop" button or a "Thinking" line there means the agent is working.
     private func probeBottom(_ app: AXUIElement, frame: CGRect, into chat: inout FrontChat) {
         var seen = Set<String>()
-        func note(_ element: AXUIElement) {
+        var hasher = Hasher()
+        func note(_ element: AXUIElement, counts: Bool) {
             let role = text(element, kAXRoleAttribute as String)
             if role == (kAXButtonRole as String) {
                 let name = label(element)
                 guard !name.isEmpty, name.count <= 60 else { return }
                 let low = name.lowercased()
                 if low.contains("stop") || low.contains("interrupt") || low.contains("cancel response") { chat.hasStop = true }
-                if seen.insert("[button] " + name).inserted { chat.bottom.append("[button] " + name) }
+                if seen.insert("[button] " + name).inserted && chat.bottom.count < 60 { chat.bottom.append("[button] " + name) }
             } else if role == (kAXStaticTextRole as String) {
                 let value = text(element, kAXValueAttribute as String)
-                if value.count >= 2 && value.count <= 80 && seen.insert(value).inserted { chat.bottom.append(value) }
+                guard value.count >= 2 else { return }
+                // What you are typing yourself must not look like the agent writing.
+                if counts { hasher.combine(String(value.prefix(600))) }
+                if value.count <= 80 && seen.insert(value).inserted && chat.bottom.count < 60 { chat.bottom.append(value) }
             }
         }
-        for up in [26, 56, 90, 124, 160] as [CGFloat] {
+        let typingRoles: Set<String> = ["AXTextArea", "AXTextField", "AXComboBox"]
+        for up in [26, 56, 90, 124, 160, 220, 300, 380] as [CGFloat] where up < frame.height - 60 {
             for across in [0.30, 0.45, 0.60, 0.75, 0.88, 0.96] as [CGFloat] {
                 var found: AXUIElement?
                 let x = Float(frame.minX + frame.width * across)
                 let y = Float(frame.maxY - up)
-                guard AXUIElementCopyElementAtPosition(app, x, y, &found) == .success, var current = found else { continue }
-                for _ in 0..<4 {
-                    note(current)
-                    if let children = attribute(current, kAXChildrenAttribute as String) as? [AXUIElement] {
-                        for child in children.prefix(24) { note(child) }
+                guard AXUIElementCopyElementAtPosition(app, x, y, &found) == .success, let hit = found else { continue }
+                var chain: [AXUIElement] = [hit]
+                while chain.count < 4, let parent = attribute(chain[chain.count - 1], kAXParentAttribute as String) { chain.append(parent as! AXUIElement) }
+                let isTyping = chain.contains { typingRoles.contains(text($0, kAXRoleAttribute as String)) }
+                for element in chain {
+                    note(element, counts: !isTyping)
+                    if let children = attribute(element, kAXChildrenAttribute as String) as? [AXUIElement] {
+                        for child in children.prefix(24) { note(child, counts: !isTyping) }
                     }
-                    guard let parent = attribute(current, kAXParentAttribute as String) else { break }
-                    current = parent as! AXUIElement
                 }
-                if chat.bottom.count > 60 { return }
             }
         }
+        chat.fingerprint = hasher.finalize()
     }
 }

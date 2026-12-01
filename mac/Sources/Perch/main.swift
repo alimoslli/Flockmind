@@ -200,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var lines = [
             "App: \(chat.app) (\(chat.bundleId))",
             "Chat name Perch chose: \(chat.title.isEmpty ? "none" : chat.title)",
-            "Looks busy: \(chat.looksBusy ? "yes" : "no")  Stop button: \(chat.hasStop ? "yes" : "no")",
+            "Looks busy: \(chat.looksBusy ? "yes" : "no")  Stop button: \(chat.hasStop ? "yes" : "no")  Words changing: \(chat.isChanging ? "yes" : "no")",
             "Window name: \(chat.windowTitle)",
             "Page name: \(chat.pageTitle)",
             "Page address: \(chat.pagePath)",
