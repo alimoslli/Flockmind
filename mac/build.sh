@@ -1,5 +1,6 @@
 #!/bin/bash
 # Builds Perch.app and Perch.zip for both kinds of Mac (Apple chips and Intel). Needs only Apple's command line tools.
+# Signed builds keep the Mac permission across updates (see PERCH_SIGN_P12 below).
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf build && mkdir -p build/Perch.app/Contents/MacOS build/Perch.app/Contents/Resources
