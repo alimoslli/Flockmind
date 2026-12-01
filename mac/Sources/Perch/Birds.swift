@@ -75,7 +75,7 @@ let allSpecies: [String: Species] = {
 func species(_ kind: String) -> Species? { allSpecies[kind] ?? allSpecies["chicken"] }
 
 // The little scene the bird lives in, in cells: the bird on the left, helpers and eggs to its right.
-let sceneWidth = 68
+let sceneWidth = 100
 let sceneHeight = 30
 private let birdX = 5
 private let birdY = 8
@@ -155,7 +155,7 @@ private func drawWings(_ p: Painter, _ s: Species, up: Bool) {
 
 /// The bird in its scene. `tick` moves on about seven times a second.
 /// `eggs` are finished tasks (up to four drawn). `helpers` are side jobs out right now, each a small copy of the bird.
-func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: Int, eggs: Int, helpers: Int) {
+func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: Int, eggs: Int, helpers: Int, friends: [String] = []) {
     guard let s = species(kind) else { return }
     let scene = Painter(ctx: ctx, unit: unit)
     let grey = hexColor("#7d8797")
@@ -257,9 +257,20 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
         drawEyes(small, s, .open, glance: 0)
     }
 
+    // Other agents that are busy right now: small birds of their own kind, further along.
+    var friendX = kids > 0 ? 24 + kids * 9 : 24
+    for (i, friendKind) in friends.prefix(3).enumerated() {
+        guard let friend = species(friendKind) else { continue }
+        let lift: CGFloat = (tick / 3 + i) % 5 == 1 ? -1 : 0
+        let small = scene.moved(CGFloat(friendX), 18 + lift, scale: 0.5)
+        drawBody(small, friend, rows: 0..<20)
+        drawEyes(small, friend, .open, glance: 2)
+        friendX += 9
+    }
+
     // Eggs: one per finished task. When everything is done they rock for joy.
     let count = min(max(eggs, 0), 4)
-    let firstEgg = kids > 0 ? 24 + kids * 9 : 27
+    let firstEgg = max(27, friendX + 1)
     for i in 0..<count {
         var lift = 0
         if mood == .done { lift = (tick + i * 2) % 4 == 1 ? -1 : 0 }

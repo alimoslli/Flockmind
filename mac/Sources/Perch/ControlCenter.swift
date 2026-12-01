@@ -1,0 +1,66 @@
+import AppKit
+import WebKit
+
+// The control center: every agent as a bird on its wire, in a few plain words.
+// It is the same page as Perch on the web, kept inside the app. The app sends it what it sees;
+// the page sends back your choices (a bird you picked, where the bird sits).
+
+final class ControlCenter: NSObject, WKScriptMessageHandler, NSWindowDelegate {
+    let window: NSWindow
+    private let web: WKWebView
+    private var isReady = false
+    private var waiting: String?
+
+    /// A choice made in the page: its kind ("bird", "place", "access", "copySeen") and what came with it.
+    var onMessage: (([String: Any]) -> Void)?
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        web = WKWebView(frame: NSRect(x: 0, y: 0, width: 980, height: 720), configuration: config)
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false)
+        super.init()
+        config.userContentController.add(self, name: "perch")
+        window.title = "Perch"
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 420, height: 480)
+        window.delegate = self
+        window.contentView = web
+        window.center()
+        load()
+    }
+
+    private func load() {
+        guard let url = Bundle.main.url(forResource: "control", withExtension: "html"),
+              let page = try? String(contentsOf: url, encoding: .utf8) else {
+            web.loadHTMLString("<body style='font: 15px system-ui; padding: 2rem'>Perch could not find its own page. Download Perch again.</body>", baseURL: nil)
+            return
+        }
+        let head = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>body{margin:0;font:14px system-ui}img{max-width:100%}[hidden]{display:none!important}</style></head><body>"
+        web.loadHTMLString(head + page + "</body></html>", baseURL: nil)
+    }
+
+    func show() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Hands the page what Perch sees now. Until the page says it is ready, the newest one waits.
+    func push(_ payload: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
+        if isReady { web.evaluateJavaScript("window.perchNative && window.perchNative(\(json))", completionHandler: nil) } else { waiting = json }
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        if type == "ready" {
+            isReady = true
+            if let json = waiting { web.evaluateJavaScript("window.perchNative && window.perchNative(\(json))", completionHandler: nil) }
+            waiting = nil
+        }
+        onMessage?(body)
+    }
+}

@@ -1,10 +1,11 @@
 import AppKit
 
-// The bird on your screen: a small see-through window that sits on top of everything,
-// never takes a click, and either follows your cursor or sits at the top of the screen.
+// The bird on your screen: a small see-through window on top of everything.
+// Pinned, it stays where you drag it and a click opens the control center.
+// Following the cursor, clicks pass through it.
 
 enum Place: String {
-    case cursor, window, top, corner, hidden
+    case pinned, cursor, hidden
 }
 
 /// What the bird shows right now.
@@ -14,23 +15,46 @@ struct BirdShow {
     var line = ""
     var eggs = 0
     var helpers = 0
+    /// Other agents that are busy right now, as small birds of their own kind.
+    var friends: [String] = []
 }
 
 final class BirdView: NSView {
     var show = BirdShow() { didSet { needsDisplay = true } }
     var tick = 0 { didSet { needsDisplay = true } }
+    var onClick: (() -> Void)?
+    /// Called when you let go after dragging the bird, with where its window now is.
+    var onMoved: ((NSPoint) -> Void)?
 
     static let unit: CGFloat = 3
     static let bubbleHeight: CGFloat = 30
-    static let size = NSSize(width: CGFloat(sceneWidth) * unit, height: CGFloat(sceneHeight) * unit + bubbleHeight)
+    static let size = NSSize(width: 300, height: CGFloat(sceneHeight) * unit + bubbleHeight)
 
-    /// Called when the bird is clicked (only possible while it sits still).
-    var onClick: (() -> Void)?
+    private var dragFrom: NSPoint?
+    private var windowFrom = NSPoint.zero
+    private var didDrag = false
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
-    override func mouseDown(with event: NSEvent) { onClick?() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        dragFrom = NSEvent.mouseLocation
+        windowFrom = window?.frame.origin ?? .zero
+        didDrag = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let from = dragFrom else { return }
+        let now = NSEvent.mouseLocation
+        if abs(now.x - from.x) + abs(now.y - from.y) > 4 { didDrag = true }
+        if didDrag { window?.setFrameOrigin(NSPoint(x: windowFrom.x + now.x - from.x, y: windowFrom.y + now.y - from.y)) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if didDrag, let origin = window?.frame.origin { onMoved?(origin) } else { onClick?() }
+        dragFrom = nil
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
@@ -39,7 +63,7 @@ final class BirdView: NSView {
 
         ctx.saveGState()
         ctx.translateBy(x: 0, y: BirdView.bubbleHeight)
-        drawScene(ctx, unit: BirdView.unit, kind: show.kind, mood: show.mood, tick: tick, eggs: show.eggs, helpers: show.helpers)
+        drawScene(ctx, unit: BirdView.unit, kind: show.kind, mood: show.mood, tick: tick, eggs: show.eggs, helpers: show.helpers, friends: show.friends)
         ctx.restoreGState()
 
         guard !show.line.isEmpty else { return }
@@ -68,9 +92,9 @@ final class BirdView: NSView {
 final class Overlay {
     let panel: NSPanel
     let view = BirdView(frame: NSRect(origin: .zero, size: BirdView.size))
-    var place: Place = .cursor { didSet { apply() } }
-    /// The open chat's window, measured from the top left of the main display. Nil when no AI app is in front.
-    var chatFrame: CGRect?
+    var place: Place = .pinned { didSet { apply() } }
+    /// Where the pinned bird's window sits. Nil until you have dragged it: then it starts in the bottom right corner.
+    var pin: NSPoint? { didSet { apply() } }
     private var spot = NSPoint.zero
     private var hasSpot = false
 
@@ -84,7 +108,6 @@ final class Overlay {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.level = .statusBar
-        panel.ignoresMouseEvents = true
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -95,50 +118,30 @@ final class Overlay {
 
     private func apply() {
         if place == .hidden { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
-        // By the cursor the bird can't be caught, so clicks pass through it. Sitting still, a click opens Perch.
         panel.ignoresMouseEvents = place == .cursor
         hasSpot = false
+        if place == .pinned { panel.setFrameOrigin(pinnedSpot()) }
     }
 
-    /// Where the bird wants to be right now.
-    private func target() -> NSPoint {
+    /// The pinned place, pulled back onto a screen if that screen is gone.
+    private func pinnedSpot() -> NSPoint {
         let size = BirdView.size
-        switch place {
-        case .cursor, .hidden:
-            let mouse = NSEvent.mouseLocation
-            let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-            var point = NSPoint(x: mouse.x + 14, y: mouse.y - size.height - 10)
-            if let frame = screen?.frame {
-                if point.y < frame.minY { point.y = mouse.y + 18 }
-                if point.x + size.width > frame.maxX { point.x = mouse.x - size.width - 14 }
-            }
-            return point
-        case .top:
-            guard let screen = NSScreen.main else { return .zero }
-            return NSPoint(x: screen.frame.midX - CGFloat(13) * BirdView.unit, y: screen.visibleFrame.maxY - size.height)
-        case .corner:
-            return cornerSpot()
-        case .window:
-            // Perched on top of the chat window, toward its right side. With no room above, just inside its top.
-            guard let chat = chatFrame, let main = NSScreen.screens.first else { return cornerSpot() }
-            let top = main.frame.maxY - chat.minY
-            var point = NSPoint(x: chat.maxX - size.width - 70, y: top - 6)
-            let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: chat.midX, y: top - 20)) } ?? main
-            if point.y + size.height > screen.visibleFrame.maxY { point.y = top - size.height - 44 }
-            if point.x < chat.minX { point.x = chat.minX + 8 }
-            return point
-        }
-    }
-
-    private func cornerSpot() -> NSPoint {
+        if let pin = pin, NSScreen.screens.contains(where: { $0.frame.intersects(NSRect(origin: pin, size: size)) }) { return pin }
         guard let screen = NSScreen.main else { return .zero }
-        return NSPoint(x: screen.visibleFrame.maxX - BirdView.size.width - 12, y: screen.visibleFrame.minY + 12)
+        return NSPoint(x: screen.visibleFrame.maxX - size.width - 12, y: screen.visibleFrame.minY + 12)
     }
 
-    /// Called many times a second: glide a little of the way toward where the bird wants to be.
+    /// Called many times a second. Only a bird that follows the cursor moves by itself.
     func glide() {
-        guard place != .hidden else { return }
-        let want = target()
+        guard place == .cursor else { return }
+        let size = BirdView.size
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        var want = NSPoint(x: mouse.x + 14, y: mouse.y - size.height - 10)
+        if let frame = screen?.frame {
+            if want.y < frame.minY { want.y = mouse.y + 18 }
+            if want.x + size.width > frame.maxX { want.x = mouse.x - size.width - 14 }
+        }
         if !hasSpot { spot = want; hasSpot = true }
         spot.x += (want.x - spot.x) * 0.2
         spot.y += (want.y - spot.y) * 0.2

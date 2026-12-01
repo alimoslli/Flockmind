@@ -1,0 +1,964 @@
+<title>Perch</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["menu-bar", "notifications"]}</script>
+<style>
+/* Layout: one calm column. Welcome (connect) -> the flock on its wires -> one agent, one bird.
+   The birds live in a little window of daytime sky in both themes, so every species reads clearly. */
+:root {
+  --bg: #eef2f6;
+  --ink: #1a2230;
+  --soft: #5b6676;
+  --faint: #8792a2;
+  --card: #ffffff;
+  --rule: #dbe2ea;
+  --sky-a: #bfe0f5;
+  --sky-b: #e9f5fc;
+  --wire: #6b4f33;
+  --yolk: #f2b630;
+  --needs: #e8922a;
+  --needs-bg: #fff4e2;
+  --good: #3f9e6b;
+  --bad: #d45a48;
+  --bad-bg: #fdeeeb;
+  --pix: "Pixelify Sans", "DM Sans", system-ui, sans-serif;
+  --body: "DM Sans", system-ui, -apple-system, sans-serif;
+  --mono: "DM Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121820; --ink: #e8edf4; --soft: #a3adbb; --faint: #7a8595; --card: #1a222d; --rule: #2a3442;
+  --sky-a: #a9cfe8; --sky-b: #d6eaf6; --needs-bg: #33260f; --bad-bg: #331a16; --good: #5fc08c; --bad: #ee7a69; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121820; --ink: #e8edf4; --soft: #a3adbb; --faint: #7a8595; --card: #1a222d; --rule: #2a3442;
+  --sky-a: #a9cfe8; --sky-b: #d6eaf6; --needs-bg: #33260f; --bad-bg: #331a16; --good: #5fc08c; --bad: #ee7a69; color-scheme: dark }
+
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+#root { max-width: 60rem; margin: 0 auto; padding-block: 1.25rem 3rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 1.25rem; }
+canvas.px { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--yolk); outline-offset: 2px; border-radius: 8px; }
+h1, h2, h3, p { margin: 0; }
+.pix { font-family: var(--pix); letter-spacing: .01em; }
+
+/* top bar */
+.bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: .5rem; font: 700 1.5rem var(--pix); }
+.bar .sp { flex: 1; }
+.chip { font: 500 .8rem var(--body); padding: .25rem .65rem; border-radius: 999px; background: var(--card); border: 1px solid var(--rule); color: var(--soft); white-space: nowrap; }
+.chip.needs { background: var(--needs-bg); border-color: var(--needs); color: var(--needs); font-weight: 600; }
+.seg { display: inline-flex; background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 2px; }
+.seg button { border: 0; background: transparent; color: var(--soft); font-size: .82rem; font-weight: 500; padding: .35rem .7rem; border-radius: 8px; min-height: 34px; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.icon-btn { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--card); display: grid; place-items: center; font-size: 1.1rem; }
+.btn { border: 0; border-radius: 12px; background: var(--ink); color: var(--bg); font-weight: 600; padding: .7rem 1.1rem; min-height: 46px; }
+.btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
+.btn.small { min-height: 36px; padding: .4rem .8rem; font-size: .88rem; border-radius: 10px; }
+.btn[disabled] { opacity: .5; cursor: default; }
+.link { background: none; border: 0; padding: 0; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; font-size: .92rem; }
+
+/* welcome */
+.hero { border-radius: 22px; overflow: hidden; background: linear-gradient(180deg, var(--sky-a), var(--sky-b)); position: relative; padding: 1.5rem 1rem 0; display: flex; flex-direction: column; align-items: center; gap: .25rem; color: #1a2230; }
+.hero h1 { font: 700 clamp(1.9rem, 6vw, 3rem) var(--pix); line-height: 1.02; text-align: center; text-wrap: balance; max-width: 16ch; }
+.hero p { text-align: center; max-width: 34rem; color: #2c3a4d; }
+.lineup { display: flex; justify-content: center; position: relative; width: 100%; margin-top: .5rem; }
+.lineup::after, .tile .perch::after, .big .perch::after { content: ""; position: absolute; left: 0; right: 0; height: 4px; background: var(--wire); }
+.lineup::after { top: 112px; }
+.lineup canvas { width: 104px; height: 120px; position: relative; z-index: 1; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
+.step { background: var(--card); border: 1px solid var(--rule); border-radius: 18px; padding: 1rem 1.1rem 1.15rem; display: flex; flex-direction: column; gap: .7rem; }
+.step h2 { font: 700 1.15rem var(--pix); display: flex; gap: .5rem; align-items: baseline; }
+.step h2 span { color: var(--faint); }
+.step p { color: var(--soft); font-size: .95rem; }
+.apps { display: flex; flex-direction: column; gap: .45rem; }
+.app-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .55rem .7rem; border-radius: 12px; border: 1px solid var(--rule); }
+.app-row b { font-weight: 600; }
+.app-row small { display: block; color: var(--faint); font-size: .78rem; }
+.app-row .next { font: 500 .75rem var(--mono); color: var(--faint); }
+.app-row .on { font: 500 .75rem var(--mono); color: var(--good); }
+.note { border-radius: 12px; padding: .7rem .85rem; font-size: .92rem; background: var(--card); border: 1px solid var(--rule); color: var(--soft); }
+.note.needs { background: var(--needs-bg); border-color: var(--needs); color: var(--ink); }
+.note.bad { background: var(--bad-bg); border-color: var(--bad); color: var(--ink); }
+.note b { color: var(--ink); }
+
+/* the flock */
+.sky { border-radius: 22px; background: linear-gradient(180deg, var(--sky-a), var(--sky-b)); padding: .5rem .25rem 1rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); row-gap: .25rem; }
+.tile { border: 0; background: transparent; padding: 0 .4rem .6rem; display: flex; flex-direction: column; align-items: center; text-align: center; color: #1a2230; min-width: 0; border-radius: 14px; }
+.tile:hover .name { text-decoration: underline; text-underline-offset: 3px; }
+.perch { position: relative; align-self: stretch; display: flex; justify-content: center; height: 128px; }
+.tile .perch::after { top: 112px; }
+.perch canvas { width: 104px; height: 120px; position: relative; z-index: 1; }
+.tilt canvas { animation: tilt 1.6s steps(2) infinite; transform-origin: 50% 90%; }
+@keyframes tilt { 0% { transform: rotate(-5deg); } 100% { transform: rotate(5deg); } }
+.sway canvas { animation: sway 2.4s steps(3) infinite alternate; transform-origin: 50% 93%; }
+@keyframes sway { 0% { transform: rotate(-3deg); } 100% { transform: rotate(3deg); } }
+.say { position: absolute; top: 2px; left: 50%; transform: translateX(8px); z-index: 2; font: 700 .8rem var(--pix); background: #fffdf5; color: #2a2010; border: 2px solid #2a2433; border-radius: 6px; padding: 0 .35rem; white-space: nowrap; animation: pop .5s steps(2) infinite alternate; }
+@keyframes pop { to { transform: translateX(8px) translateY(-2px); } }
+.name { font-weight: 600; font-size: .98rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line { font-size: .82rem; color: #3b4a5e; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.meta { font-size: .76rem; color: #4d5d72; margin-top: .15rem; max-width: 100%; overflow-wrap: anywhere; }
+.tag { font: 600 .72rem var(--body); border-radius: 999px; padding: .08rem .55rem; margin: .2rem 0 .25rem; background: rgba(255,255,255,.55); color: #46566b; white-space: nowrap; }
+.tag.needs { background: #e8922a; color: #2a1a04; }
+.tag.working, .tag.thinking, .tag.egg, .tag.wait { background: #2f8a5b; color: #fff; }
+.tag.failed, .tag.stuck { background: #c94a38; color: #fff; }
+.tag.done { background: #fff; color: #1a2230; }
+.rowhead { font: 700 1rem var(--pix); color: #1a2230; padding: .35rem .75rem .1rem; display: flex; flex-wrap: wrap; gap: .1rem .6rem; align-items: baseline; }
+.rowhead span { font: 400 .82rem var(--body); color: var(--soft); }
+.backs { border: 1px solid var(--rule); border-radius: 22px; background: var(--card); padding: .35rem .35rem .6rem; }
+.backs .rowhead { color: var(--ink); }
+.bgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .25rem; }
+.brow { display: grid; grid-template-columns: 52px 1fr; gap: .7rem; align-items: center; text-align: left; border: 0; background: transparent; color: var(--ink); border-radius: 14px; padding: .35rem .55rem; min-width: 0; min-height: 68px; }
+.brow:hover { background: rgba(127,127,127,.1); }
+.brow.loud { background: var(--needs-bg); }
+.brow canvas { background: linear-gradient(180deg, var(--sky-a), var(--sky-b)); border-radius: 10px; }
+.btxt { display: flex; flex-direction: column; min-width: 0; }
+.btxt .name { display: flex; align-items: center; gap: .45rem; white-space: normal; }
+.btxt .tag { margin: 0; }
+.bline { font-size: .84rem; color: var(--soft); overflow-wrap: anywhere; }
+.facts { display: flex; flex-direction: column; border: 1px solid var(--rule); border-radius: 14px; background: var(--card); padding: .2rem .95rem; }
+.fact { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .5rem 0; border-top: 1px solid var(--rule); font-size: .94rem; }
+.fact:first-child { border-top: 0; }
+.fact > span { color: var(--soft); }
+.fact b { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.foot { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; color: var(--faint); font-size: .82rem; }
+.ro { font: 500 .72rem var(--mono); color: var(--good); border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; }
+
+/* one agent */
+.back { align-self: flex-start; }
+.one { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+@media (max-width: 720px) { .one { grid-template-columns: 1fr; } }
+.big { border-radius: 22px; background: linear-gradient(180deg, var(--sky-a), var(--sky-b)); padding: .75rem .5rem 1rem; display: flex; flex-direction: column; align-items: center; gap: .5rem; color: #1a2230; }
+.big .perch { height: 288px; }
+.big .perch::after { top: 252px; height: 6px; }
+.big .perch canvas { width: 234px; height: 270px; }
+.big .say { font-size: 1.3rem; border-width: 3px; padding: .05rem .5rem; top: 0; transform: translateX(40px); }
+.big .say { animation-name: pop2; } @keyframes pop2 { to { transform: translateX(40px) translateY(-3px); } }
+.picker { display: flex; flex-wrap: wrap; gap: .3rem; justify-content: center; }
+.picker button { border: 2px solid transparent; background: rgba(255,255,255,.55); border-radius: 10px; padding: 2px; }
+.picker button[aria-pressed="true"] { border-color: #1a2230; background: #fff; }
+.picker canvas { width: 52px; height: 60px; }
+.moods { display: flex; flex-wrap: wrap; gap: .3rem; justify-content: center; }
+.moods button { font-size: .75rem; border: 1px solid rgba(26,34,48,.25); background: rgba(255,255,255,.6); color: #1a2230; border-radius: 999px; padding: .2rem .55rem; min-height: 30px; }
+.moods button[aria-pressed="true"] { background: #1a2230; color: #fff; }
+.info { display: flex; flex-direction: column; gap: .9rem; min-width: 0; }
+.info h2 { font: 700 1.7rem var(--pix); line-height: 1.1; overflow-wrap: anywhere; }
+.tags { display: flex; flex-wrap: wrap; gap: .3rem; }
+.tags span { font: 500 .72rem var(--mono); color: var(--soft); background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 1px 7px; }
+.status { background: var(--card); border: 1px solid var(--rule); border-radius: 14px; padding: .8rem .95rem; font-size: 1.02rem; overflow-wrap: anywhere; }
+.status.needs { background: var(--needs-bg); border-color: var(--needs); }
+.status.failed, .status.stuck { background: var(--bad-bg); border-color: var(--bad); }
+.status small { display: block; margin-top: .3rem; font: 400 .78rem var(--mono); color: var(--soft); }
+.sec h3 { font: 700 .95rem var(--pix); color: var(--soft); margin-bottom: .4rem; display: flex; justify-content: space-between; gap: .5rem; }
+.sec h3 span { font: 500 .72rem var(--mono); color: var(--faint); }
+.eggs { display: flex; flex-wrap: wrap; gap: 3px; align-items: flex-end; }
+.eggs canvas { width: 20px; height: 24px; }
+.kids, .steplist { display: flex; flex-direction: column; gap: .35rem; }
+.kid { display: grid; grid-template-columns: 39px 1fr auto; gap: .6rem; align-items: center; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; padding: .4rem .65rem; font-size: .92rem; min-width: 0; }
+.kid canvas { width: 39px; height: 45px; }
+.kid div { min-width: 0; overflow-wrap: anywhere; }
+.kid small { display: block; color: var(--soft); font-size: .8rem; }
+.kid .m { font: 500 .7rem var(--mono); color: var(--faint); white-space: nowrap; }
+.srow { display: grid; grid-template-columns: 4.2rem 1fr; gap: .6rem; font-size: .92rem; padding: .3rem 0; border-top: 1px solid var(--rule); min-width: 0; }
+.srow:first-child { border-top: 0; }
+.srow time { font: 500 .72rem var(--mono); color: var(--faint); padding-top: .2rem; }
+.srow div { min-width: 0; overflow-wrap: anywhere; }
+.srow code { font: 400 .78rem var(--mono); color: var(--soft); display: block; overflow-wrap: anywhere; }
+
+/* settings sheet */
+.sheet { background: var(--card); border: 1px solid var(--rule); border-radius: 18px; padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: .85rem; }
+.sheet h2 { font: 700 1.15rem var(--pix); }
+.set { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.set div b { font-weight: 600; display: block; } .set div span { color: var(--soft); font-size: .86rem; }
+@media (prefers-reduced-motion: reduce) { .tilt canvas, .sway canvas, .say { animation: none !important; } }
+</style>
+
+<div id="root"><p class="pix" style="font-size:1.4rem">Perch</p></div>
+
+<script>
+(() => {
+  'use strict';
+  // =====================================================================
+  //  1. The birds. Pixel art, drawn in code, facing you. 16 x 20 each.
+  //     Every species can do every behaviour: the species is only the look.
+  // =====================================================================
+  const K = '#2a2433';
+  const SPECIES = {
+    chicken: { name: 'Chicken', call: 'BAWK!', eyes: [[5, 5], [9, 5]], beak: { x: 7, y: 7, w: 2, h: 2 }, lid: 'w', wing: 's', wingY: 11, legY: 18,
+      pal: { k: K, w: '#fbf6ea', s: '#ddd3bf', r: '#e0473a', o: '#f29a2e' },
+      grid: ['................', '....rr.rr.rr....', '.....rrrrrr.....', '....kkkkkkkk....', '...kwwwwwwwwk...', '...kwwwwwwwwk...', '...kwwwwwwwwk...', '...kwwwoowwwk...', '...kwwwoowwwk...', '..kkwwwrrwwwkk..', '.kwwwwwwwwwwwwk.', 'kswwwwwwwwwwwwsk', 'kswwwwwwwwwwwwsk', 'kswwwwwwwwwwwwsk', 'kswwwwwwwwwwwwsk', '.kswwwwwwwwwwsk.', '..kkwwwwwwwwkk..', '....kkkkkkkk....', '....oo....oo....', '...ooo....ooo...'] },
+    duck: { name: 'Duck', call: 'QUACK!', eyes: [[5, 6], [9, 6]], beak: { x: 5, y: 8, w: 6, h: 2 }, lid: 'w', wing: 's', wingY: 12, legY: 18,
+      pal: { k: K, w: '#fdfbf5', s: '#dcd6c8', o: '#f7a43a', d: '#dd8419' },
+      grid: ['................', '.......kk.......', '......kwwk......', '.....kkwwkk.....', '....kwwwwwwk....', '...kwwwwwwwwk...', '...kwwwwwwwwk...', '...kwwwwwwwwk...', '...kwoooooowk...', '...kkddddddkk...', '..kkwwwwwwwwkk..', '.kswwwwwwwwwwsk.', 'kswwwwwwwwwwwwsk', 'kswwwwwwwwwwwwsk', 'kswwwwwwwwwwwwsk', '.kswwwwwwwwwwsk.', '..kkwwwwwwwwkk..', '....kkkkkkkk....', '...ooo....ooo...', '..oooo....oooo..'] },
+    owl: { name: 'Owl', call: 'HOO!', eyes: [[4, 6], [10, 6]], eyeArea: [-1, 0, 4, 3], beak: { x: 7, y: 7, w: 2, h: 2 }, lid: 'c', wing: 'd', wingY: 12, legY: 18,
+      pal: { k: K, b: '#8f6d4b', d: '#6b4f35', c: '#ecdcbc', y: '#f7c843', o: '#e2a23a' },
+      grid: ['................', '................', '.kk..........kk.', '.kdk........kdk.', 'kkddkkkkkkkkddkk', 'kbcccccbbcccccbk', 'kbcyyyybbyyyycbk', 'kbcyyyyooyyyycbk', 'kbcyyyyooyyyycbk', 'kbcccccbbcccccbk', 'kbbbccccccccbbbk', 'kdbccdccccdccbdk', 'kdbccccccccccbdk', 'kdbcdccccccdcbdk', 'kdbccccddccccbdk', '.kbbccccccccbbk.', '..kkbbbbbbbbkk..', '....kkkkkkkk....', '....oo....oo....', '...ooo....ooo...'] },
+    pigeon: { name: 'Pigeon', call: 'COO!', eyes: [[5, 6], [9, 6]], eyeCol: '#f08a3c', pupil: true, beak: { x: 7, y: 8, w: 2, h: 2 }, lid: 'g', wing: 'd', wingY: 13, legY: 18,
+      pal: { k: K, g: '#9aa4b2', l: '#c9d0da', n: '#55b094', p: '#8d6bb5', d: '#6f7884', e: '#3b3f45', c: '#f6f3ec', f: '#e98a9c' },
+      grid: ['................', '................', '................', '.....kkkkkk.....', '....kggggggk....', '...kggggggggk...', '...kggggggggk...', '...kggggggggk...', '...kgggccgggk...', '...kgggeegggk...', '...knnpnnpnnk...', '..kkpnnpnnpnkk..', '.kdlllllllllldk.', 'kddllllllllllddk', 'kddllllllllllddk', 'kddllllllllllddk', '.kdlllllllllldk.', '..kkkkkkkkkkkk..', '....ff....ff....', '...fff....fff...'] },
+    flamingo: { name: 'Flamingo', call: 'HONK!', eyes: [[5, 3], [9, 3]], beak: { x: 7, y: 5, w: 2, h: 3 }, lid: 'p', wing: 'd', wingY: 13, legY: 17,
+      pal: { k: K, p: '#f6a3c0', d: '#e57fa3', w: '#fde9ef', b: '#2b2622', q: '#e0759a' },
+      grid: ['................', '......kkkk......', '.....kppppk.....', '....kppppppk....', '....kppppppk....', '....kppwwppk....', '.....kpwwpk.....', '......kbbk......', '......kppk......', '......kppk......', '....kkkppkkk....', '..kkppppppppkk..', '.kppppppppppppk.', 'kdppppppppppppdk', 'kdppppppppppppdk', '.kdppppppppppdk.', '..kkkkkkkkkkkk..', '.....q....q.....', '.....q....q.....', '....qq....qq....'] },
+    penguin: { name: 'Penguin', call: 'SQUAWK!', eyes: [[5, 7], [9, 7]], beak: { x: 7, y: 9, w: 2, h: 2 }, lid: 'w', wing: 'n', wingY: 12, legY: 18,
+      pal: { n: '#2c3346', w: '#fbfaf6', o: '#f29a2e' },
+      grid: ['................', '................', '................', '................', '.....nnnnnn.....', '....nnnnnnnn....', '...nnwwwwwwnn...', '...nwwwwwwwwn...', '...nwwwwwwwwn...', '...nwwwoowwwn...', '..nnwwwoowwwnn..', '.nnwwwwwwwwwwnn.', 'nnnwwwwwwwwwwnnn', 'nnnwwwwwwwwwwnnn', 'nnnwwwwwwwwwwnnn', 'nnnwwwwwwwwwwnnn', '.nnwwwwwwwwwwnn.', '..nnnwwwwwwnnn..', '....oo....oo....', '...ooo....ooo...'] },
+    parrot: { name: 'Parrot', call: 'HELLO!', eyes: [[5, 6], [9, 6]], beak: { x: 7, y: 8, w: 2, h: 2 }, lid: 'y', wing: 'b', wingY: 12, legY: 18,
+      pal: { k: K, g: '#4fb85f', y: '#f9de5b', r: '#e0473a', b: '#3d7fd9', e: '#4a4f58' },
+      grid: ['................', '................', '................', '.....kkkkkk.....', '....krrrrrrk....', '...kyyyggyyyk...', '...kyyyggyyyk...', '...kyyyggyyyk...', '...kgggeegggk...', '...kgggeegggk...', '..kkggggggggkk..', '.kggggggggggggk.', 'kbbggggggggggbbk', 'kbbggggggggggbbk', 'kbbggggggggggbbk', '.kbggggggggggbk.', '..kkggggggggkk..', '....kkkkkkkk....', '....ee....ee....', '...eee....eee...'] },
+    robin: { name: 'Robin', call: 'TWEET!', eyes: [[5, 7], [9, 7]], beak: { x: 7, y: 9, w: 2, h: 2 }, lid: 'o', wing: 'b', wingY: 12, legY: 18,
+      pal: { k: K, b: '#7d6247', o: '#ef7a3c', w: '#f6efe2', e: '#3b3f45' },
+      grid: ['................', '................', '................', '................', '.....kkkkkk.....', '....kbbbbbbk....', '...kbbbbbbbbk...', '...kboooooobk...', '...kboooooobk...', '...kbooeeoobk...', '..kkbooeeoobkk..', '.kbboooooooobbk.', 'kbbboooooooobbbk', 'kbbbwoooooowbbbk', 'kbbbwwwwwwwwbbbk', '.kbbwwwwwwwwbbk.', '..kkwwwwwwwwkk..', '....kkkkkkkk....', '....ee....ee....', '...eee....eee...'] },
+    canary: { name: 'Canary', call: 'CHEEP!', eyes: [[5, 7], [9, 7]], beak: { x: 7, y: 9, w: 2, h: 2 }, lid: 'y', wing: 'd', wingY: 12, legY: 18,
+      pal: { k: K, y: '#ffd93b', d: '#e9b21e', l: '#fff0a8', o: '#f28a2e', e: '#c97b4a' },
+      grid: ['................', '................', '................', '.......yy.......', '.....kkyykk.....', '....kyyyyyyk....', '...kyyyyyyyyk...', '...kyyyyyyyyk...', '...kyyyyyyyyk...', '...kyyyooyyyk...', '..kkyyyooyyykk..', '.kdyyyyyyyyyydk.', 'kddyyyyyyyyyyddk', 'kddyylllllllyddk', 'kddyylllllllyddk', '.kdyylllllllydk.', '..kkyyyyyyyykk..', '....kkkkkkkk....', '....ee....ee....', '...eee....eee...'] },
+    crow: { name: 'Crow', call: 'CAW!', eyes: [[5, 6], [9, 6]], eyeCol: '#f2f2f2', pupil: true, beak: { x: 7, y: 8, w: 2, h: 3 }, lid: 'n', wing: 'd', wingY: 12, legY: 18,
+      pal: { k: K, n: '#3b4160', d: '#2a2f47', p: '#5b5f8a', g: '#8a8f9c', e: '#55596a' },
+      grid: ['................', '................', '................', '.....kkkkkk.....', '....knnnnnnk....', '...knnnnnnnnk...', '...knnnnnnnnk...', '...knnnnnnnnk...', '...knnnggnnnk...', '...knnnggnnnk...', '..kknnnggnnnkk..', '.kdnnnnnnnnnndk.', 'kddnnpnnnnpnnddk', 'kddnnnnnnnnnnddk', 'kddnnnpnnpnnnddk', '.kdnnnnnnnnnndk.', '..kknnnnnnnnkk..', '....kkkkkkkk....', '....ee....ee....', '...eee....eee...'] },
+    bluejay: { name: 'Blue jay', call: 'JAY!', eyes: [[5, 6], [9, 6]], beak: { x: 7, y: 8, w: 2, h: 2 }, lid: 'w', wing: 'd', wingY: 12, legY: 18,
+      pal: { k: K, b: '#4a86d8', d: '#2f5fae', w: '#f4f6fa', n: '#1f2638', g: '#5a6070', e: '#55596a' },
+      grid: ['................', '.......kk.......', '......kbbk......', '.....kkbbkk.....', '....kbbbbbbk....', '...kbbbbbbbbk...', '...kbwwbbwwbk...', '...kwwwwwwwwk...', '...kwwwggwwwk...', '...knwwggwwnk...', '..kknnnnnnnnkk..', '.kdbwwwwwwwwbdk.', 'kddbwwwwwwwwbddk', 'kdwbwwwwwwwwbwdk', 'kddbwwwwwwwwbddk', '.kdbwwwwwwwwbdk.', '..kkwwwwwwwwkk..', '....kkkkkkkk....', '....ee....ee....', '...eee....eee...'] },
+    cardinal: { name: 'Cardinal', call: 'CHIP!', eyes: [[5, 6], [9, 6]], beak: { x: 7, y: 8, w: 2, h: 2 }, lid: 'r', wing: 'd', wingY: 12, legY: 18,
+      pal: { k: K, r: '#d8322f', d: '#a82421', m: '#2a1a1e', o: '#f08a2a', e: '#8a5a4a' },
+      grid: ['................', '.......kk.......', '......krrk......', '.....kkrrkk.....', '....krrrrrrk....', '...krrrrrrrrk...', '...krrrrrrrrk...', '...krrmmmmrrk...', '...krmmoommrk...', '...krrmoomrrk...', '..kkrrrrrrrrkk..', '.kdrrrrrrrrrrdk.', 'kddrrrrrrrrrrddk', 'kddrrrrrrrrrrddk', 'kddrrrrrrrrrrddk', '.kdrrrrrrrrrrdk.', '..kkrrrrrrrrkk..', '....kkkkkkkk....', '....ee....ee....', '...eee....eee...'] },
+    toucan: { name: 'Toucan', call: 'CROAK!', eyes: [[5, 6], [9, 6]], beak: { x: 5, y: 8, w: 6, h: 3 }, lid: 'w', wing: 'n', wingY: 12, legY: 18,
+      pal: { n: '#23252e', w: '#fbf7ea', o: '#f59a23', y: '#ffd23f', r: '#e0473a', b: '#4aa3df' },
+      grid: ['................', '................', '................', '.....nnnnnn.....', '....nnnnnnnn....', '...nnnnnnnnnn...', '...nwwwwwwwwn...', '...nwwwwwwwwn...', '...nwyyyyyywn...', '...nwoooooown...', '..nnwwoooorwnn..', '.nnnwwwoowwwnnn.', 'nnnnnwwwwwwnnnnn', 'nnnnnnnnnnnnnnnn', 'nnnnnnnnnnnnnnnn', '.nnnnnnnnnnnnnn.', '..nnnnnnnnnnnn..', '....nnnnnnnn....', '....bb....bb....', '...bbb....bbb...'] },
+    peacock: { name: 'Peacock', call: 'AAH-OW!', eyes: [[5, 5], [9, 5]], beak: { x: 7, y: 7, w: 2, h: 2 }, lid: 't', wing: 'g', wingY: 11, legY: 18,
+      pal: { k: K, t: '#1e9aae', d: '#147486', g: '#3fbf6f', y: '#f6d743', b: '#2f55c9', o: '#e9b23a', e: '#6b7280' },
+      grid: ['.....y.yy.y.....', '.....t.tt.t.....', '.....kkkkkk.....', '....kttttttk....', '...kttttttttk...', '...kttttttttk...', '...kttttttttk...', '...ktttootttk...', '...ktttootttk...', '..kkttttttttkk..', '.kgttttttttttgk.', 'kggttttttttttggk', 'kgbttttttttttbgk', 'kggttttttttttggk', 'kgyttttttttttygk', '.kgttttttttttgk.', '..kkttttttttkk..', '....kkkkkkkk....', '....ee....ee....', '...eee....eee...'] },
+    kiwi: { name: 'Kiwi', call: 'KEE-WEE!', eyes: [[5, 7], [9, 7]], beak: { x: 7, y: 9, w: 2, h: 6 }, lid: 'b', wing: 'd', wingY: 12, legY: 18,
+      pal: { k: K, b: '#8a6a4a', d: '#6e5238', l: '#a8875f', o: '#e8d2a6', e: '#9a7b5a' },
+      grid: ['................', '................', '................', '................', '.....kkkkkk.....', '...kkbbbbbbkk...', '..kbbbbbbbbbbk..', '.kbbbbbbbbbbbbk.', '.kbblbbbbbblbbk.', 'kbbbbbboobbbbbbk', 'kbblbbboobbblbbk', 'kbbbbbboobbbbbbk', 'kdbbbbboobbbbbdk', 'kdblbbboobbblbdk', '.kbbbbboobbbbbk.', '.kbbbbbbbbbbbbk.', '..kkbbbbbbbbkk..', '....kkkkkkkk....', '....ee....ee....', '...eee....eee...'] },
+    turkey: { name: 'Turkey', call: 'GOBBLE!', eyes: [[5, 6], [9, 6]], beak: { x: 7, y: 8, w: 2, h: 2 }, lid: 'h', wing: 'd', wingY: 12, legY: 18,
+      pal: { k: K, b: '#7a5236', d: '#5c3c26', f: '#c9773a', y: '#f1c14e', r: '#d8362f', o: '#f2b233', h: '#c9a79c', e: '#b98a4e' },
+      grid: ['..yy.yy..yy.yy..', '.yffyffyyffyffy.', 'yffffffffffffffy', 'yffffkkkkkkffffy', 'yfffkhhhhhhkfffy', 'yffkhhhhhhhhkffy', 'yffkhhhhhhhhkffy', 'yffkhhhhhhhhkffy', '.yfkhhhoohhhkfy.', '.yfkhhhoorhhkfy.', '..kkbbbbbrbbkk..', '.kdbbbbbbbbbbdk.', 'kddbbbbbbbbbbddk', 'kddbbbbbbbbbbddk', 'kddbbbbbbbbbbddk', '.kdbbbbbbbbbbdk.', '..kkbbbbbbbbkk..', '....kkkkkkkk....', '....ee....ee....', '...eee....eee...'] },
+    hen: { name: 'Hen', call: 'CLUCK!', eyes: [[5, 5], [9, 5]], beak: { x: 7, y: 7, w: 2, h: 2 }, lid: 'b', wing: 's', wingY: 11, legY: 18,
+      pal: { k: K, b: '#c58a52', s: '#a36d3c', l: '#e0b07a', r: '#e0473a', o: '#f29a2e' },
+      grid: ['................', '.....rr..rr.....', '......rrrr......', '....kkkkkkkk....', '...kbbbbbbbbk...', '...kbbbbbbbbk...', '...kbbbbbbbbk...', '...kbbboobbbk...', '...kbbboobbbk...', '..kkbbbrrbbbkk..', '.kbblbbbbbblbbk.', 'ksbbbblbblbbbbsk', 'ksblbbbbbbbblbsk', 'ksbbbblbblbbbbsk', 'ksbbbbbbbbbbbbsk', '.ksbbbbbbbbbbsk.', '..kkbbbbbbbbkk..', '....kkkkkkkk....', '....oo....oo....', '...ooo....ooo...'] },
+    rooster: { name: 'Rooster', call: 'COCK-A-DOODLE-DOO!', eyes: [[5, 5], [9, 5]], beak: { x: 7, y: 7, w: 2, h: 2 }, lid: 'g', wing: 'd', wingY: 11, legY: 18,
+      pal: { k: K, r: '#e0473a', g: '#e8b04a', b: '#b5522c', d: '#8a3a20', t: '#1f6b5a', o: '#f29a2e' },
+      grid: ['....rr.rr.rr....', '....rrrrrrrr....', '.....rrrrrr.....', '....kkkkkkkk....', '...kggggggggk...', '...kggggggggk...', '...kggggggggk...', '...kgggoogggk...', '...kggroorggk...', '.tkkggrrrrggkkt.', 'ttkbbbbbbbbbbktt', 'tkdbbbbbbbbbbdkt', 'tkdbbbbbbbbbbdkt', '.kdbbbbbbbbbbdk.', '.kdbbbbbbbbbbdk.', '..kdbbbbbbbbdk..', '...kkbbbbbbkk...', '....kkkkkkkk....', '....oo....oo....', '...ooo....ooo...'] },
+    goose: { name: 'Goose', call: 'HONK HONK!', eyes: [[5, 3], [9, 3]], beak: { x: 7, y: 5, w: 2, h: 2 }, lid: 'w', wing: 's', wingY: 13, legY: 17,
+      pal: { k: K, w: '#f7f5ee', s: '#cfc9bb', o: '#f08a2a', e: '#f08a2a' },
+      grid: ['................', '......kkkk......', '.....kwwwwk.....', '....kwwwwwwk....', '....kwwwwwwk....', '....kwwoowwk....', '.....kwoowk.....', '......kwwk......', '......kwwk......', '......kwwk......', '....kkkwwkkk....', '..kkwwwwwwwwkk..', '.kwwwwwwwwwwwwk.', 'kswwwwwwwwwwwwsk', 'kswwwwwwwwwwwwsk', '.kswwwwwwwwwwsk.', '..kkkkkkkkkkkk..', '.....e....e.....', '.....e....e.....', '....ee....ee....'] },
+  };
+  // The farmyard comes first: the chicken is the main bird, and the first agents get these.
+  const KINDS = ['chicken', 'duck', 'hen', 'rooster', 'goose', 'turkey', ...Object.keys(SPECIES).filter(k => !['chicken', 'duck', 'hen', 'rooster', 'goose', 'turkey'].includes(k))];
+  const CW = 26, CH = 30, OX = 5, OY = 8;
+  const EYE = '#1d1b22';
+
+  function drawBird(ctx, kind, mood, f) {
+    const S = SPECIES[kind] || SPECIES.chicken;
+    ctx.clearRect(0, 0, CW, CH);
+    let dy = 0, open = false, eyes = 'open', wings = null, tuck = false, blush = false, hi = 0;
+    switch (mood) {
+      case 'working': dy = f % 4 === 0 ? 1 : 0; hi = 2; if (f % 24 === 23) eyes = 'blink'; break;
+      case 'thinking': hi = 1; if (f % 20 === 19) eyes = 'blink'; break;
+      case 'needs': dy = f % 2 ? -1 : 0; wings = f % 2 ? 'up' : 'mid'; open = f % 4 < 2; break;
+      case 'stuck': eyes = 'uneven'; break;
+      case 'failed': blush = true; if (f % 12 === 11) eyes = 'blink'; break;
+      case 'egg': dy = f % 8 < 2 ? 1 : 0; eyes = 'happy'; blush = true; break;
+      case 'done': dy = f % 4 === 0 ? -1 : 0; open = f % 4 < 2; eyes = 'happy'; blush = true; wings = f % 8 < 2 ? 'mid' : null; break;
+      case 'sleepy': eyes = f % 16 < 13 ? 'half' : 'closed'; break;
+      case 'asleep': eyes = 'closed'; dy = f % 12 < 6 ? 0 : 1; break;
+      case 'wait': tuck = true; eyes = f % 30 < 3 ? 'blink' : 'half'; break;
+      default: if (f % 22 === 21) eyes = 'blink';
+    }
+    const px = (x, y, c) => { ctx.fillStyle = c; ctx.fillRect(OX + x, OY + y, 1, 1); };
+    const shift = y => (dy < 0 ? dy : y < S.legY ? dy : 0);
+    for (let y = 0; y < 20; y++) {
+      const row = S.grid[y];
+      for (let x = 0; x < 16; x++) {
+        const ch = row[x];
+        if (ch === '.') continue;
+        if (tuck && y >= S.legY && x >= 8) continue;
+        px(x, y + shift(y), S.pal[ch]);
+      }
+    }
+    const by = dy;
+    if (tuck) { const c = S.pal[S.grid[19].replace(/\./g, '')[0]]; px(9, S.legY - 1 + by, c); px(10, S.legY - 1 + by, c); }
+    // beak
+    if (open) {
+      const b = S.beak, last = b.y + b.h - 1, lower = S.pal[S.grid[last][b.x]];
+      for (let i = 0; i < b.w; i++) { px(b.x + i, last + by, '#6b1f2a'); px(b.x + i, last + 1 + by, lower); }
+    }
+    // eyes
+    S.eyes.forEach(([ex, ey], i) => {
+      const [ax, ay, aw, ah] = S.eyeArea || [0, 0, 2, 2];
+      const lid = S.pal[S.lid];
+      const fill = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(OX + x, OY + y + by, w, h); };
+      let e = eyes;
+      if (e === 'uneven') e = i === 0 ? 'open' : 'closed';
+      if (e === 'open') {
+        fill(ex, ey, 2, 2, S.eyeCol || EYE);
+        if (S.pupil) fill(ex + (i === 0 ? 1 : 0), ey + 1, 1, 1, EYE);
+        else fill(ex + (hi === 1 ? 1 : 0), ey + (hi === 2 ? 1 : 0), 1, 1, '#ffffff');
+      } else {
+        fill(ex + ax, ey + ay, aw, ah, lid);
+        const ly = e === 'happy' ? ey : ey + 1;
+        fill(ex + ax, ly, aw, 1, EYE);
+        if (e === 'half') fill(ex + ax, ey + 1, aw, 1, S.eyeCol || EYE);
+      }
+      if (blush) fill(ex + (i === 0 ? 0 : 1), ey + 2 + (S.eyeArea ? 1 : 0), 1, 1, '#ff8f8f');
+    });
+    // wings raised (flapping)
+    if (wings) {
+      const c = S.pal[S.wing], wy = S.wingY + by;
+      const pts = wings === 'up' ? [[-1, 0], [-2, -1], [-2, 0], [-3, -2], [-3, -1]] : [[-1, 0], [-2, 0], [-3, 1], [-2, 1]];
+      for (const [x, y] of pts) { px(x, wy + y, c); px(15 - x, wy + y, c); }
+      for (const [x, y] of wings === 'up' ? [[-4, -2], [-3, -3]] : [[-4, 1]]) { px(x, wy + y, K); px(15 - x, wy + y, K); }
+    }
+    const raw = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+    const glyph = (rows, x, y, c) => rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') raw(x + i, y + j, 1, 1, c); }));
+    // what's around the bird
+    if (mood === 'working') {
+      raw(OX + 2, 21, 12, 6, '#8b93a1'); raw(OX + 3, 22, 10, 4, '#d5dae2');
+      raw(OX + 7, 23, 2, 2, f % 6 < 3 ? '#f2b630' : '#ffffff'); raw(OX + 1, 27, 14, 1, '#6d7584');
+      if (f % 4 < 2) raw(OX, 20, 1, 1, '#f2b630'); else raw(OX + 15, 20, 1, 1, '#f2b630');
+    }
+    if (mood === 'thinking') { const n = Math.floor(f / 3) % 4; for (let i = 0; i < n; i++) raw(17 + i * 3, 5 - i, 2, 2, '#ffffff'); }
+    if (mood === 'needs' && f % 4 < 3) { raw(22, 0, 2, 5, '#e8922a'); raw(22, 6, 2, 2, '#e8922a'); }
+    if (mood === 'stuck') { glyph(['.##.', '#..#', '..#.', '.#..', '....', '.#..'], 20, f % 6 < 3 ? 0 : 1, '#d45a48'); raw(OX + 13, OY + 3 + (f % 6), 1, 2, '#6db7f0'); }
+    if (mood === 'wait') raw(OX + 13, OY + 3 + (f % 8), 1, 2, '#6db7f0');
+    if (mood === 'asleep' || mood === 'sleepy') {
+      const t = f % 16;
+      glyph(['###', '.#.', '###'], 19 + Math.floor(t / 6), 5 - Math.floor(t / 4), '#ffffff');
+      if (t > 7) glyph(['##', '##'], 23, 1, '#ffffff');
+    }
+    if (mood === 'done') { const t = f % 10; glyph(['..#', '..#', '###', '###'], 21, 5 - Math.floor(t / 2), '#2a2433'); const u = (f + 5) % 10; glyph(['.##', '.#.', '##.', '##.'], 1, 6 - Math.floor(u / 2), '#2a2433'); }
+    if (mood === 'egg' || mood === 'done') glyph(['.##.', '####', '####', '.##.'], 21, 24, '#fbf1dc'), raw(23, 26, 1, 1, '#e2d3b1');
+    if (mood === 'failed') { glyph(['..#..', '.###.', '#####'], 0, 25, '#6b4a2b'); raw(2, 26, 1, 1, '#8d6a45'); }
+  }
+
+  const CHICK = { pal: { k: K, y: '#ffe27a', e: EYE, o: '#f29a2e' }, grid: ['..kkkk..', '.kyyyyk.', 'kyeyyeyk', 'kyyooyyk', 'kyyyyyyk', '.kyyyyk.', '..kkkk..', '..o..o..'] };
+  const EGG = { pal: { k: K, w: '#fbf1dc', s: '#e2d3b1' }, grid: ['.kkk.', 'kwwwk', 'kwwwk', 'kwwsk', 'kwssk', '.kkk.'] };
+  function drawGrid(ctx, g, dy) { ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); g.grid.forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') { ctx.fillStyle = g.pal[ch]; ctx.fillRect(x, y + (dy || 0), 1, 1); } })); }
+
+  // ---- animation: one slow ticker draws every bird on screen ----
+  let frame = 0; let actors = [];
+  function birdCanvas(kind, mood, cls) {
+    const c = document.createElement('canvas'); c.width = CW; c.height = CH; c.className = 'px ' + (cls || '');
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', (SPECIES[kind] || SPECIES.chicken).name + ', ' + (WORD[mood] || mood));
+    const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = false;
+    actors.push({ ctx, kind, mood, type: 'bird' }); drawBird(ctx, kind, mood, frame);
+    return c;
+  }
+  function smallCanvas(g, w, h, hop) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.className = 'px'; c.setAttribute('aria-hidden', 'true');
+    const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = false; drawGrid(ctx, g, hop ? 1 : 0);
+    if (hop) actors.push({ ctx, type: 'chick' });
+    return c;
+  }
+  setInterval(() => {
+    if (document.hidden || prefs.motion === 'still') return;
+    frame++;
+    const f = prefs.motion === 'calm' ? Math.floor(frame / 2) : frame;
+    for (const a of actors) { if (a.type === 'bird') drawBird(a.ctx, a.kind, a.mood, f); else drawGrid(a.ctx, CHICK, f % 6 < 3 ? 1 : 0); }
+  }, 150);
+
+  // =====================================================================
+  //  2. State, storage, words
+  // =====================================================================
+  const WORD = { working: 'Working', thinking: 'Thinking', needs: 'Needs you', stuck: 'Stuck', failed: 'Hit a problem', egg: 'Finished a task', done: 'Done, ready for your look', sleepy: 'Getting sleepy', asleep: 'Resting', wait: 'Still at it', idle: 'Here' };
+  const ORDER = ['needs', 'failed', 'stuck', 'working', 'thinking', 'egg', 'wait', 'done', 'sleepy', 'idle', 'asleep'];
+  const SERVER = 'Claude Code Remote';
+  const store = { get(k, d) { try { const v = localStorage.getItem('perch:' + k); return v ? JSON.parse(v) : d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('perch:' + k, JSON.stringify(v)); } catch {} } };
+  const prefs = Object.assign({ details: false, sound: true, motion: 'lively', archived: false }, store.get('prefs', {}));
+  const birds = store.get('birds', {});
+  const S = { jobs: {}, view: 'welcome', live: false, demo: false, busy: false, err: null, sessions: [], sel: null, detail: null, detailErr: null, detailBusy: false, preview: null, settings: false, tip: !store.get('tipDone', false), syncedAt: 0, errCode: null, real: false, snap: null, snapAt: null, canConnect: null, install: 'unavailable', inApp: false, trayOk: false, noteOk: false };
+  let mcp = null, perms = null, desktop = null, db = null, prevMood = {};
+  // Inside the Perch Mac app this page is the control center: the app sends what it sees, and the page sends back your choices.
+  const NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.perch);
+  const tell = msg => { if (NATIVE) { try { window.webkit.messageHandlers.perch.postMessage(msg); } catch {} } };
+
+  // One bird each. A bird you picked stays; every other agent gets a kind nobody else has.
+  // Only when there are more agents than kinds of bird does one come round again.
+  const auto = store.get('auto', {});
+  function giveBirds(list) {
+    const count = {}; const take = k => { count[k] = (count[k] || 0) + 1; };
+    for (const s of list) if (SPECIES[birds[s.id]]) take(birds[s.id]);
+    for (const s of list) { if (SPECIES[birds[s.id]]) continue; const a = auto[s.id]; if (SPECIES[a] && !count[a]) take(a); else delete auto[s.id]; }
+    // The agents you talk to pick first, the busiest first: so your main one is the chicken.
+    const mainFirst = [...list].sort((a, b) => (placeOf(a) === 'front' ? 0 : 1) - (placeOf(b) === 'front' ? 0 : 1) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    for (const s of mainFirst) {
+      if (SPECIES[birds[s.id]] || auto[s.id]) continue;
+      const k = KINDS.reduce((best, x) => ((count[x] || 0) < (count[best] || 0) ? x : best), KINDS[0]);
+      auto[s.id] = k; take(k);
+    }
+    store.set('auto', auto);
+  }
+  const kindOf = id => {
+    if (NATIVE) { const s = S.sessions.find(x => x.id === id); return s && SPECIES[s.kind] ? s.kind : KINDS[0]; }
+    return SPECIES[birds[id]] ? birds[id] : SPECIES[auto[id]] ? auto[id] : KINDS[0];
+  };
+  // You picked a bird another agent has: they swap, so there are still no twins.
+  function pickBird(id, k) {
+    if (NATIVE) { tell({ type: 'bird', id, kind: k }); const s = S.sessions.find(x => x.id === id); if (s) s.kind = k; return; }
+    const mine = kindOf(id);
+    const other = shown().find(x => x.id !== id && kindOf(x.id) === k);
+    if (other) { if (SPECIES[birds[other.id]]) birds[other.id] = mine; else auto[other.id] = mine; }
+    birds[id] = k; store.set('birds', birds); store.set('auto', auto);
+  }
+  const some = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const ago = iso => {
+    const t = Date.parse(iso || ''); if (!t) return '';
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 2) return 'just now';
+    if (m < 60) return some(m, 'minute') + ' ago';
+    if (m < 1440) return some(Math.round(m / 60), 'hour') + ' ago';
+    const d = Math.round(m / 1440);
+    return d === 1 ? 'yesterday' : d < 14 ? d + ' days ago' : d < 60 ? Math.round(d / 7) + ' weeks ago' : Math.round(d / 30) + ' months ago';
+  };
+  // When something is coming up: "at 7:43 PM", "tomorrow at 8:13 AM", "on Monday".
+  const upNext = iso => {
+    const t = new Date(iso || ''); if (isNaN(t)) return '';
+    const days = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())) / 86400000);
+    const time = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return days <= 0 ? 'at ' + time : days === 1 ? 'tomorrow at ' + time : days < 7 ? 'on ' + t.toLocaleDateString([], { weekday: 'long' }) : 'on ' + t.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  };
+  // One short sentence out of a longer note: the first thing it says, with a full stop.
+  const sentence = (text, n) => {
+    let t = String(text || '').replace(/\s+/g, ' ').trim(); if (!t) return '';
+    const stop = t.search(/[.;!?](\s|$)|\s[—–-]\s/); if (stop > 12) t = t.slice(0, stop);
+    if (t.length > n) { t = t.slice(0, n); const sp = t.lastIndexOf(' '); if (sp > n * 0.6) t = t.slice(0, sp); t = t.replace(/[,:;\s]+$/, '') + '…'; return cap(t); }
+    return cap(t.replace(/[,:;\s]+$/, '')) + '.';
+  };
+
+  // ---- How an agent runs: when you ask, by itself on a schedule, or started by another agent ----
+  const HOUR = h => { const x = ((h % 24) + 24) % 24; return (x % 12 || 12) + (x < 12 ? ' AM' : ' PM'); };
+  const DAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
+  const DAY3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const listWords = a => (a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
+  // A schedule in plain words. Anything unusual gives '' so Perch says nothing instead of guessing.
+  function cronWords(expr) {
+    let e = String(expr || '').trim(), utc = true;
+    const tz = e.match(/^CRON_TZ=(\S+)\s+/); if (tz) { utc = false; e = e.slice(tz[0].length); }
+    const p = e.split(/\s+/); if (p.length !== 5) return '';
+    const [, hr, dom, , dow] = p;
+    const shift = utc ? -new Date().getTimezoneOffset() / 60 : 0;
+    const H = x => HOUR(Math.round(+x + shift));
+    let when, m, spread = false;
+    if (hr === '*') { when = 'every hour'; spread = true; }
+    else if ((m = hr.match(/^(\d+)-(\d+)(?:\/(\d+))?$/))) { when = (m[3] && +m[3] > 1 ? 'every ' + m[3] + ' hours' : 'every hour') + ', ' + H(m[1]) + ' to ' + H(m[2]); spread = true; }
+    else if ((m = hr.match(/^\*\/(\d+)$/))) { when = 'every ' + m[1] + ' hours'; spread = true; }
+    else if (/^\d+(,\d+)*$/.test(hr)) { const hs = hr.split(',').map(x => (((Math.round(+x + shift)) % 24) + 24) % 24).sort((a, b) => a - b); if (hs.length > 3) { when = hs.length + ' times a day'; spread = true; } else when = 'at ' + listWords(hs.map(HOUR)); }
+    else return '';
+    let days = '';
+    if (/^\*\/\d+$/.test(dom)) days = 'every ' + dom.slice(2) + ' days';
+    else if (dom !== '*') return '';
+    else if (dow === '*') days = spread ? '' : 'every day';
+    else if (dow === '1-5') days = 'on weekdays';
+    else if (/^\d(,\d)*$/.test(dow)) { const ds = dow.split(',').map(x => +x % 7); days = ds.length === 1 ? 'on ' + DAYS[ds[0]] : 'on ' + listWords(ds.map(d => DAY3[d])); }
+    else return '';
+    return 'Runs ' + [days, when].filter(Boolean).join(' ') + '.';
+  }
+  // The schedules of an agent, from Claude's own list of scheduled tasks (or the copy saved with it).
+  const jobsOf = s => (Array.isArray(s.jobs) ? s.jobs : S.jobs[s.id] || []).filter(j => j && j.enabled !== false);
+  function runsOf(s) {
+    const jobs = jobsOf(s);
+    const parent = s.parent_session_id ? S.sessions.find(x => x.id === s.parent_session_id) : null;
+    const next = jobs.map(j => j.next).filter(x => Date.parse(x) > Date.now()).sort()[0] || null;
+    const last = jobs.map(j => j.last).filter(Boolean).sort().pop() || null;
+    let how = 'Works when you ask.';
+    if (jobs.length === 1) how = cronWords(jobs[0].cron) || 'Runs by itself on a schedule.';
+    else if (jobs.length > 1) how = 'Runs by itself on ' + jobs.length + ' schedules.';
+    else if (s.startedBy || (s.origin === 'claude_code_mcp_seed' && s.parent_session_id)) how = 'Started by ' + (s.startedBy || (parent && parent.title) || 'another agent') + '.';
+    return { jobs, next, last, how, byItself: jobs.length > 0, spawned: jobs.length === 0 && how.startsWith('Started by') };
+  }
+  // Up front (you talk to it) or in the background (it works by itself). Your own choice always wins.
+  const place = store.get('place', {});
+  function placeOf(s) {
+    if (place[s.id] === 'front' || place[s.id] === 'back') return place[s.id];
+    if (s.place === 'front' || s.place === 'back') return s.place;
+    const r = runsOf(s);
+    return r.byItself || r.spawned ? 'back' : 'front';
+  }
+  // An agent with a schedule that is busy well after its last scheduled run: someone is talking to it.
+  function noticeTalkedTo() {
+    let changed = false;
+    for (const s of S.sessions) {
+      if (place[s.id] || s.place) continue;
+      const r = runsOf(s); if (!r.byItself || !r.last) continue;
+      const m = moodOf(s);
+      if ((m === 'working' || m === 'needs') && Date.parse(s.updated_at) - Date.parse(r.last) > 15 * 60000) { place[s.id] = 'front'; changed = true; }
+    }
+    if (changed) store.set('place', place);
+  }
+  const whereOf = s => s.where || (s.environment_kind && s.environment_kind !== 'anthropic_cloud' ? 'Claude Code on your computer' : 'Claude Code');
+  const TAG = { needs: 'Needs you', failed: 'Hit a problem', stuck: 'Stuck', working: 'Working now', thinking: 'Working now', egg: 'Working now', wait: 'Working now', done: 'Finished', sleepy: 'Resting', asleep: 'Resting', idle: 'Resting' };
+  // The two lines under an agent: what it is doing, then where it lives and when it last worked.
+  function whatOf(s) {
+    const m = moodOf(s), p = s.post_turn_summary || {};
+    if (m === 'needs') return sentence(p.needs_action || s.task_summary || p.recent_action, 90) || 'It is waiting for you.';
+    if (m === 'working') {
+      // A working agent's note often reads "did this; now doing that": the last part is what it is on now.
+      const parts = String(s.task_summary || p.recent_action || '').split(';').map(x => x.trim()).filter(Boolean);
+      return sentence(parts[parts.length - 1], 90) || 'It is working.';
+    }
+    const lastThing = sentence(p.recent_action || s.task_summary, 90);
+    return lastThing ? lastThing : m === 'failed' ? 'Something went wrong.' : 'Nothing going on.';
+  }
+  function whenOf(s) {
+    const m = moodOf(s);
+    if (m === 'working' || m === 'thinking' || m === 'egg' || m === 'wait' || m === 'stuck') return 'Lives in ' + whereOf(s) + '. Working right now.';
+    const a = ago(s.updated_at);
+    if (s.open) return 'Lives in ' + whereOf(s) + '. Open right now.';
+    return 'Lives in ' + whereOf(s) + '.' + (a ? (s.seen ? ' Last seen ' : ' Last worked ') + a + '.' : '');
+  }
+  const clock = iso => { const t = new Date(iso); return isNaN(t) ? '' : t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+  const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const cap = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+  // tiny DOM builder: every piece of agent data goes in as text, never as markup
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const k of kids.flat()) { if (k == null || k === false) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); }
+    return e;
+  }
+
+  // =====================================================================
+  //  3. Reading your agents (read only: two list calls, nothing else)
+  // =====================================================================
+  function unwrap(payload) {
+    if (payload && typeof payload === 'object') return payload;
+    const s = String(payload || ''); const a = s.indexOf('{'); if (a < 0) return null;
+    for (let b = s.lastIndexOf('}'); b > a; b = s.lastIndexOf('}', b - 1)) { try { return JSON.parse(s.slice(a, b + 1)); } catch {} }
+    return null;
+  }
+  const rowsOf = p => { const o = unwrap(p); const d = o?.ccr?.data ?? o?.data ?? (Array.isArray(o) ? o : null); return Array.isArray(d) ? d : null; };
+
+  function moodOf(s) {
+    if (s.mood) return s.mood;
+    const b = String(s.status_bucket || '').replace('SESSION_STATUS_BUCKET_', '');
+    const needs = s.post_turn_summary?.needs_action;
+    if (b === 'BLOCKED') return 'needs';
+    if (b === 'FAILED') return 'failed';
+    if (b === 'WORKING') return 'working';
+    if (b === 'REVIEW_READY') return needs ? 'needs' : 'done';
+    if (b === 'COMPLETED') return 'asleep';
+    return String(s.session_status || '').endsWith('RUNNING') ? 'working' : 'asleep';
+  }
+  const lineOf = s => { const m = moodOf(s), p = s.post_turn_summary || {}; return m === 'needs' ? (p.needs_action || s.task_summary || p.recent_action || '') : (s.task_summary || p.recent_action || p.needs_action || ''); };
+  const isArchived = s => String(s.session_status || '').endsWith('ARCHIVED');
+
+  function mcpMessage(e) {
+    const c = e?.code;
+    if (c === 'needs_reauth' || c === 'server_not_connected' || c === 'server_not_found') return 'Claude Code isn\'t connected on this account. Add it in claude.ai Settings, under Connectors, then tap Connect again.';
+    if (c === 'not_in_manifest' || c === 'consent_required' || c === 'approval_required') return 'Perch needs your OK to read your agents. Tap Connect and choose Allow.';
+    if (c === 'blocked_by_policy') return 'Your organization doesn\'t allow this connection.';
+    if (c === 'not_granted' || c === 'capability_disabled' || c === 'capability_removed') return 'This view can\'t reach your agents. Open Perch inside Claude.';
+    if (c === 'selection_required') return 'You have more than one Claude Code connection. Pick one when Claude asks, then tap Connect again.';
+    if (c === 'server_unavailable' || c === 'rate_limited') return 'Claude didn\'t answer just now. Perch will try again shortly.';
+    if (c === 'tool_error') return 'Claude answered with an error. Perch will try again shortly.';
+    return 'Couldn\'t read your agents just now. Perch will try again shortly.';
+  }
+
+  async function loadSessions(first, again) {
+    if (!mcp) return false;
+    try {
+      const r = await mcp.callTool(SERVER, 'list_sessions', { limit: 60 }, { cache: false });
+      const rows = rowsOf(r.payload);
+      if (!rows) throw { code: 'shape' };
+      S.sessions = rows; S.err = null; S.errCode = null; S.syncedAt = Date.now(); S.live = true; S.demo = false; S.real = false;
+      await loadJobs();
+      afterSync();
+      return true;
+    } catch (e) {
+      if (first && !again && e?.retryable) { await new Promise(r => setTimeout(r, Math.min(e.retryAfterMs || 1500, 6000))); return loadSessions(first, true); }
+      S.err = e?.code === 'shape' ? 'Claude answered in a shape Perch doesn\'t know yet.' : mcpMessage(e);
+      S.errCode = [e?.code || e?.name || 'page_error', cut(e?.message || '', 140)].filter(Boolean).join(': ');
+      if (first) S.live = false;
+      return false;
+    }
+  }
+  // Claude's list of scheduled tasks, kept only as: which agent, its schedule, last run, next run.
+  async function loadJobs() {
+    if (!mcp || Date.now() - (S.jobsAt || 0) < 5 * 60000) return;
+    try {
+      const r = await mcp.callTool(SERVER, 'list_triggers', { limit: 50 }, { cache: false });
+      const rows = rowsOf(r.payload); if (!rows) return;
+      const by = {};
+      for (const t of rows) {
+        const id = t.persistent_session_id; if (!id || !t.cron_expression) continue;
+        (by[id] = by[id] || []).push({ name: cut(t.name, 60), cron: t.cron_expression, next: t.next_run_at || null, last: t.last_fired_at || null, enabled: t.enabled !== false });
+      }
+      S.jobs = by; S.jobsAt = Date.now();
+    } catch {}
+  }
+  function afterSync() {
+    noticeTalkedTo();
+    giveBirds(S.sessions.filter(s => prefs.archived || !isArchived(s)));
+    const now = {}; let newNeeds = null;
+    for (const s of shown()) { const m = moodOf(s); now[s.id] = m; if (m === 'needs' && prevMood[s.id] && prevMood[s.id] !== 'needs') newNeeds = s; }
+    prevMood = now;
+    if (newNeeds) { chirp(); if (S.noteOk && desktop?.notification) desktop.notification.show({ body: cut(newNeeds.title || 'An agent', 80) + ' needs you' }).catch(() => {}); }
+    updateTray();
+  }
+  const shown = () => S.sessions.filter(s => prefs.archived || !isArchived(s)).sort((a, b) => ORDER.indexOf(moodOf(a)) - ORDER.indexOf(moodOf(b)) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+
+  // one tool call, said plainly and in full
+  function describe(name, input) {
+    input = input || {};
+    const str = k => (typeof input[k] === 'string' ? input[k] : '');
+    const file = k => str(k).split('/').pop() || 'a file';
+    switch (name) {
+      case 'Read': return ['Reading ' + file('file_path'), 'Read ' + str('file_path')];
+      case 'Edit': case 'MultiEdit': return ['Changing ' + file('file_path'), name + ' ' + str('file_path')];
+      case 'Write': return ['Writing ' + file('file_path'), 'Write ' + str('file_path')];
+      case 'Bash': return [cap(str('description')) || 'Running a command', '$ ' + cut(str('command'), 160)];
+      case 'Grep': case 'Glob': return ['Searching the project', name + ' ' + cut(str('pattern'), 80)];
+      case 'WebSearch': return ['Looking something up online', 'WebSearch ' + cut(str('query'), 80)];
+      case 'WebFetch': return ['Reading a web page', 'WebFetch ' + cut(str('url'), 100)];
+      case 'Agent': case 'Task': return ['Sent a helper: ' + (cut(str('description'), 60) || 'a side task'), 'Agent ' + (str('subagent_type') || 'general') + (str('model') ? ' (' + str('model') + ')' : '')];
+      case 'TaskCreate': return ['Added to its plan: ' + cut(str('subject'), 60), 'TaskCreate'];
+      case 'TaskUpdate': return [input.status === 'completed' ? 'Ticked off a task' : input.status === 'in_progress' ? 'Started a task' + (str('activeForm') ? ': ' + cut(str('activeForm'), 50) : '') : 'Updated its plan', 'TaskUpdate #' + str('taskId') + (input.status ? ' → ' + input.status : '')];
+      case 'TodoWrite': return ['Updated its plan', 'TodoWrite'];
+      case 'Skill': return ['Following a set of steps', 'Skill ' + str('skill')];
+      case 'Artifact': return ['Publishing a page', 'Artifact ' + (str('action') || 'publish')];
+      default: { if (name.startsWith('mcp__')) { const p = name.split('__'); return ['Using ' + (p[1] || 'a connector').replace(/_/g, ' '), (p[1] || '') + ': ' + (p[2] || '')]; } return ['Using ' + name, name]; }
+    }
+  }
+  function digest(events) {
+    const steps = [], helpers = new Map(), done = new Set(); let todos = null, model = '', ctxTokens = 0, lastKind = '', newest = 0;
+    for (const ev of events) {
+      const a = ev.assistant; if (!a) continue;
+      const box = a.internal_anthropic_catchall || a; const msg = box.message || a.message; if (!msg || !Array.isArray(msg.content)) continue;
+      const parent = box.parent_tool_use_id || null; const at = ev.created_at || box.timestamp || ''; const t = Date.parse(at) || 0;
+      if (t > newest) newest = t;
+      if (!parent && msg.model) { model = msg.model; const u = msg.usage || {}; const n = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); if (n) ctxTokens = n; }
+      for (const c of msg.content) {
+        if (c.type === 'thinking' && !parent) lastKind = 'thinking';
+        if (c.type !== 'tool_use') continue;
+        const [plain, detail] = describe(c.name, c.input);
+        if (parent) { const hp = helpers.get(parent); if (hp) { hp.plain = plain; hp.detail = detail; hp.last = t; hp.steps++; } continue; }
+        lastKind = 'tool';
+        steps.push({ at, plain, detail, name: c.name });
+        if (c.name === 'Agent' || c.name === 'Task') helpers.set(c.id, { job: cut(c.input?.description || 'A side task', 70), type: c.input?.subagent_type || 'helper', plain: 'Just sent out', detail: '', last: t, steps: 0 });
+        if (c.name === 'TaskUpdate' && c.input?.status === 'completed' && c.input.taskId) done.add(String(c.input.taskId));
+        if (c.name === 'TodoWrite' && Array.isArray(c.input?.todos)) todos = c.input.todos.map(x => ({ subject: String(x.content || ''), status: x.status }));
+      }
+    }
+    const lastRuns = steps.filter(s => s.name === 'Bash').slice(-3);
+    const stuck = lastRuns.length === 3 && lastRuns.every(s => s.plain === lastRuns[0].plain);
+    return { steps: steps.slice(-14).reverse(), helpers: [...helpers.values()].map(x => ({ ...x, working: newest - x.last < 120000 })).reverse().slice(0, 6), eggs: todos ? todos.filter(t => t.status === 'completed').length : done.size, total: todos ? todos.length : null, todos, model, ctxTokens, thinking: lastKind === 'thinking', stuck };
+  }
+  async function loadDetail(id) {
+    if (S.demo) { S.detail = demoDetail(id); return; }
+    if (S.real || NATIVE) { const d = S.sessions.find(x => x.id === id)?.detail; S.detail = d && typeof d === 'object' ? { id, steps: [], helpers: [], eggs: 0, total: null, todos: null, model: '', ctxTokens: 0, thinking: false, stuck: false, ...d } : { id, none: true, steps: [], helpers: [], eggs: 0 }; return; }
+    if (!mcp) return;
+    try {
+      const r = await mcp.callTool(SERVER, 'list_events', { session_id: id, kinds: ['assistant'], limit: 100 }, { cache: false });
+      const rows = rowsOf(r.payload);
+      if (!rows) throw { code: 'shape' };
+      if (S.sel !== id) return;
+      const d = digest(rows);
+      if (S.detail && S.detail.id === id && d.eggs > S.detail.eggs) { S.eggUntil = Date.now() + 9000; }
+      S.detail = { id, ...d }; S.detailErr = null;
+    } catch (e) { if (S.sel === id) S.detailErr = e?.code === 'shape' ? 'Claude answered in a shape Perch doesn\'t know yet.' : mcpMessage(e); }
+  }
+
+  // ---- a pretend flock, for looking around without connecting ----
+  const DEMO = [
+    { id: 'demo-fix', title: 'Fix the sign-in bug', mood: 'needs', updated_at: new Date(Date.now() - 120000).toISOString(), post_turn_summary: { needs_action: 'Wants your OK to run the database update.' }, app: 'Claude' },
+    { id: 'demo-web', title: 'Website redesign', mood: 'working', updated_at: new Date().toISOString(), task_summary: 'Changing the pricing page', app: 'Claude' },
+    { id: 'demo-night', title: 'Night build', mood: 'stuck', updated_at: new Date(Date.now() - 300000).toISOString(), task_summary: 'The same test failed 3 times in a row', app: 'Claude' },
+    { id: 'demo-data', title: 'Data cleanup', mood: 'failed', updated_at: new Date(Date.now() - 60000).toISOString(), task_summary: 'A command failed, trying another way', app: 'Claude' },
+    { id: 'demo-report', title: 'Weekly report', mood: 'done', updated_at: new Date(Date.now() - 900000).toISOString(), post_turn_summary: { recent_action: 'Report drafted, 3 pages, ready for your look.' }, app: 'Claude' },
+    { id: 'demo-notes', title: 'Research notes', mood: 'asleep', updated_at: new Date(Date.now() - 86400000).toISOString(), post_turn_summary: { recent_action: 'Finished yesterday. Notes saved.' }, app: 'Claude' },
+    { id: 'demo-inbox', title: 'Inbox watcher', mood: 'asleep', updated_at: new Date(Date.now() - 1500000).toISOString(), post_turn_summary: { recent_action: 'Nothing new in the inbox.' }, jobs: [{ name: 'Inbox watch', cron: 'CRON_TZ=local 0 9-17 * * 1-5', last: new Date(Date.now() - 1500000).toISOString(), next: new Date(Date.now() + 2100000).toISOString() }] },
+    { id: 'demo-brief', title: 'Morning brief', mood: 'asleep', updated_at: new Date(Date.now() - 6 * 3600000).toISOString(), post_turn_summary: { recent_action: 'Sent this morning\'s brief.' }, jobs: [{ name: 'Morning brief', cron: 'CRON_TZ=local 0 8 * * *', last: new Date(Date.now() - 6 * 3600000).toISOString(), next: new Date(Date.now() + 18 * 3600000).toISOString() }] },
+    { id: 'demo-tests', title: 'Test runner', mood: 'working', updated_at: new Date().toISOString(), task_summary: 'Running the phone tests', startedBy: 'Website redesign' },
+  ];
+  function demoDetail(id) {
+    const t = m => new Date(Date.now() - m * 60000).toISOString();
+    return { id, eggs: 3, total: 8, todos: null, model: 'pretend', ctxTokens: 212000, thinking: false, stuck: false,
+      helpers: [{ job: 'Check the phone layout', type: 'Explore', plain: 'Reading the phone layout test', detail: 'Read tests/layout-phone.spec.ts', working: true, steps: 6 }, { job: 'Review the sign-in change', type: 'reviewer', plain: 'Reported back', detail: '23 steps', working: false, steps: 23 }],
+      steps: [{ at: t(0), plain: 'Changing pricing.tsx', detail: 'Edit src/app/pricing.tsx' }, { at: t(1), plain: 'Sent a helper: Check the phone layout', detail: 'Agent Explore' }, { at: t(3), plain: 'Running the tests', detail: '$ npm run test' }, { at: t(5), plain: 'Reading session.ts', detail: 'Read src/server/auth/session.ts' }, { at: t(6), plain: 'Ticked off a task', detail: 'TaskUpdate #3 → completed' }] };
+  }
+
+  // =====================================================================
+  //  4. Sound, the desktop app, polling
+  // =====================================================================
+  let audio = null;
+  function primeSound() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume?.(); } catch {} }
+  function chirp() {
+    if (!prefs.sound || !audio) return;
+    try { [0, 0.16].forEach((d, i) => { const o = audio.createOscillator(), g = audio.createGain(); o.type = 'square'; o.frequency.value = i ? 880 : 660; g.gain.setValueAtTime(0.0001, audio.currentTime + d); g.gain.exponentialRampToValueAtTime(0.06, audio.currentTime + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + d + 0.13); o.connect(g).connect(audio.destination); o.start(audio.currentTime + d); o.stop(audio.currentTime + d + 0.15); }); } catch {}
+  }
+  function iconUrl(mono) {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
+    if (!mono) { x.fillStyle = '#bfe0f5'; x.fillRect(0, 0, 256, 256); x.fillStyle = '#6b4f33'; x.fillRect(0, 222, 256, 12); }
+    const g = SPECIES.chicken, sc = 11, ox = 40, oy = 12;
+    g.grid.forEach((r, y) => [...r].forEach((ch, i) => { if (ch === '.') return; x.fillStyle = mono ? '#000' : g.pal[ch]; x.fillRect(ox + i * sc, oy + y * sc, sc, sc); }));
+    if (!mono) g.eyes.forEach(([ex, ey]) => { x.fillStyle = EYE; x.fillRect(ox + ex * sc, oy + ey * sc, sc * 2, sc * 2); x.fillStyle = '#fff'; x.fillRect(ox + ex * sc, oy + ey * sc, sc, sc); });
+    else g.eyes.forEach(([ex, ey]) => x.clearRect(ox + ex * sc, oy + ey * sc, sc * 2, sc * 2));
+    return c.toDataURL('image/png');
+  }
+  function updateTray() {
+    if (!S.trayOk || !desktop?.tray) return;
+    const list = shown(); const n = list.filter(s => moodOf(s) === 'needs').length, w = list.filter(s => moodOf(s) === 'working').length;
+    desktop.tray.set({ icon: iconUrl(true), title: n ? n + ' need you' : w ? w + ' working' : '', toolTip: 'Perch', click: () => desktop.window.show().catch(() => {}) }).catch(() => {});
+  }
+  setInterval(async () => {
+    if (document.hidden || !S.live || S.busy) return;
+    const before = JSON.stringify([S.sessions, S.detail, S.err, S.detailErr]);
+    await loadSessions(false);
+    if (S.view === 'agent' && S.sel) await loadDetail(S.sel);
+    if (JSON.stringify([S.sessions, S.detail, S.err, S.detailErr]) !== before) render();
+  }, 20000);
+
+  // =====================================================================
+  //  5. Screens
+  // =====================================================================
+  const root = document.getElementById('root');
+  function render() {
+    actors = [];
+    const keepY = window.scrollY;
+    root.replaceChildren(...(S.view === 'welcome' ? welcome() : S.view === 'agent' ? agentView() : flockView()));
+    window.scrollTo(0, keepY);
+  }
+  const brand = () => h('div', { class: 'brand' }, (() => { const c = document.createElement('canvas'); c.width = 16; c.height = 20; c.className = 'px'; c.style.cssText = 'width:26px;height:32px'; const x = c.getContext('2d'); const g = SPECIES.chicken; g.grid.forEach((r, y) => [...r].forEach((ch, i) => { if (ch !== '.') { x.fillStyle = g.pal[ch]; x.fillRect(i, y, 1, 1); } })); g.eyes.forEach(([ex, ey]) => { x.fillStyle = EYE; x.fillRect(ex, ey, 2, 2); }); c.setAttribute('aria-hidden', 'true'); return c; })(), 'Perch');
+
+  async function connect() {
+    primeSound(); S.busy = true; S.err = null; S.errCode = null; render();
+    let ok = false;
+    try {
+      // 1. Ask for your OK up front, so the question can't get lost.
+      if (perms && typeof perms.request === 'function') { const st = await perms.request(['mcp:' + SERVER]).catch(() => null); if (st && st['mcp:' + SERVER] === 'denied') throw { code: 'not_in_manifest', message: 'permission denied' }; }
+      // 2. Does Claude share the agent list with pages on this account?
+      const lt = typeof mcp.listTools === 'function' ? await mcp.listTools(SERVER).catch(() => null) : null;
+      const mine = lt?.servers?.find(x => x.server === SERVER);
+      if (mine && mine.authStatus === 'connected' && mine.tools.length && !mine.tools.some(t => t.name === 'list_sessions')) {
+        S.err = 'Claude connected, but on this account it doesn\'t share the agent list with pages like this one yet.';
+        S.errCode = 'no_list_sessions: offers ' + cut(mine.tools.map(t => t.name).join(', '), 160);
+      } else ok = await loadSessions(true);
+    } catch (e) { S.err = mcpMessage(e); S.errCode = [e?.code || 'page_error', cut(e?.message || '', 140)].join(': '); }
+    S.busy = false;
+    if (ok) { S.view = 'flock'; store.set('connected', true); }
+    else if (S.snap && S.snap.length) useSnapshot();
+    render();
+  }
+  // Your real agents, as your Perch chat last saw them (kept in this page's private store).
+  function useSnapshot() { S.sessions = S.snap; S.real = true; S.demo = false; S.live = false; if (S.view === 'welcome') S.view = 'flock'; noticeTalkedTo(); giveBirds(S.sessions.filter(x => prefs.archived || !isArchived(x))); }
+  const errNote = () => (S.err ? h('div', { class: 'note bad' }, S.err, S.errCode ? h('small', { style: 'display:block;margin-top:.3rem;font-family:var(--mono);font-size:.72rem;opacity:.8' }, 'Reason: ' + S.errCode) : null) : null);
+  function tryDemo() { primeSound(); S.demo = true; S.live = false; S.real = false; S.sessions = DEMO; S.view = 'flock'; S.err = null; giveBirds(DEMO); render(); }
+
+  function welcome() {
+    const lineup = h('div', { class: 'lineup' }, birdCanvas('rooster', 'thinking'), birdCanvas('chicken', 'working'), birdCanvas('duck', 'needs'), birdCanvas('hen', 'done'), birdCanvas('goose', 'asleep'));
+    const canConnect = !!mcp;
+    return [
+      h('div', { class: 'bar' }, brand()),
+      h('section', { class: 'hero' },
+        h('h1', {}, 'All your agents, perched in one place.'),
+        h('p', {}, 'Every AI agent you run becomes a little bird. One look tells you who\'s working, who\'s done and who needs you.'),
+        lineup),
+      h('div', { class: 'steps' },
+        h('section', { class: 'step' },
+          h('h2', {}, h('span', {}, '1'), 'Connect'),
+          h('div', { class: 'apps' },
+            h('div', { class: 'app-row' }, h('div', {}, h('b', {}, 'Claude'), h('small', {}, 'Every Claude Code agent on your account')),
+              h('button', { class: 'btn small', disabled: !canConnect || S.busy, onclick: connect }, S.busy ? 'Connecting…' : 'Connect')),
+            ...[['ChatGPT', 'Chats and agents'], ['Codex', 'Coding agents'], ['Cursor', 'Coding agents']].map(([n, d]) => h('div', { class: 'app-row' }, h('div', {}, h('b', {}, n), h('small', {}, d)), h('span', { class: 'next' }, 'next up')))),
+          errNote(),
+          S.canConnect === false ? h('div', { class: 'note' }, 'To connect your real agents, open Perch inside Claude. You can still look around with a pretend flock.') : null,
+          h('p', {}, 'One tap, no new account. Perch only reads: it never sends anything to your agents.')),
+        h('section', { class: 'step' }, h('h2', {}, h('span', {}, '2'), 'Pick their birds'), h('p', {}, 'Each agent gets a bird. No two agents get the same one. Tap any agent to choose another: chicken, hen, rooster, duck, goose, flamingo, parrot, peacock and more.'),
+          h('div', { class: 'picker', style: 'justify-content:flex-start' }, ...KINDS.map(k => { const c = birdCanvas(k, 'idle'); c.style.cssText = 'width:39px;height:45px'; return c; }))),
+        h('section', { class: 'step' }, h('h2', {}, h('span', {}, '3'), 'Watch'), h('p', {}, 'A laptop out means it\'s working. An egg means a task is done. Flapping and calling means it needs you. Asleep means it\'s resting.'),
+          h('button', { class: 'btn ghost small', style: 'align-self:flex-start', onclick: tryDemo }, 'Look around with a pretend flock'))),
+    ];
+  }
+
+  function tile(s) {
+    const m = moodOf(s), kind = kindOf(s.id), r = runsOf(s);
+    const perch = h('div', { class: 'perch' + (m === 'stuck' ? ' tilt' : m === 'wait' ? ' sway' : '') }, birdCanvas(kind, m), m === 'needs' ? h('span', { class: 'say' }, SPECIES[kind].call) : null);
+    return h('button', { class: 'tile', onclick: () => openAgent(s.id), 'aria-label': (s.title || 'Agent') + ': ' + TAG[m] },
+      perch,
+      h('span', { class: 'name' }, s.title || 'Untitled agent'),
+      h('span', { class: 'tag ' + m }, TAG[m]),
+      h('span', { class: 'line' }, whatOf(s)),
+      h('span', { class: 'meta' }, whenOf(s)),
+      r.byItself ? h('span', { class: 'meta' }, 'Also runs by itself.' + (r.next ? ' Next ' + upNext(r.next) + '.' : '')) : null);
+  }
+  // An agent that works by itself: small, quiet, and only loud when it needs you.
+  function backRow(s) {
+    const m0 = moodOf(s), r = runsOf(s);
+    const loud = m0 === 'needs' || m0 === 'failed';
+    const busy = m0 === 'working';
+    const m = loud || busy ? m0 : 'asleep';
+    const lastRun = r.last || s.updated_at;
+    const second = loud ? whatOf(s)
+      : busy ? 'Running right now.'
+      : (lastRun ? (r.byItself ? 'Last ran ' : 'Last worked ') + ago(lastRun) + '.' : '') + (r.next ? ' Next ' + upNext(r.next) + '.' : '');
+    const c = birdCanvas(kindOf(s.id), m); c.style.cssText = 'width:52px;height:60px';
+    return h('button', { class: 'brow' + (loud ? ' loud' : ''), onclick: () => openAgent(s.id), 'aria-label': (s.title || 'Agent') + ': ' + (loud || busy ? TAG[m0] : 'in the background') },
+      c,
+      h('span', { class: 'btxt' },
+        h('span', { class: 'name' }, s.title || 'Untitled agent', loud || busy ? h('span', { class: 'tag ' + m0 }, TAG[m0]) : null),
+        h('span', { class: 'bline' }, r.how),
+        h('span', { class: 'bline' }, second.trim())));
+  }
+  function summaryChips(list) {
+    const n = k => list.filter(s => k.includes(moodOf(s))).length;
+    const needs = n(['needs']), work = n(['working', 'thinking', 'stuck', 'wait', 'egg']), bad = n(['failed']);
+    const done = list.filter(s => placeOf(s) === 'front' && moodOf(s) === 'done').length;
+    return [needs ? h('span', { class: 'chip needs' }, needs + (needs === 1 ? ' needs you' : ' need you')) : null, work ? h('span', { class: 'chip' }, work + ' working') : null, bad ? h('span', { class: 'chip' }, bad + ' hit a problem') : null, done ? h('span', { class: 'chip' }, done + ' finished') : null, !needs && !work && !bad && !done && list.length ? h('span', { class: 'chip' }, 'All quiet') : null];
+  }
+  const seg = (opts, cur, on) => h('div', { class: 'seg', role: 'group' }, ...opts.map(([v, label]) => h('button', { 'aria-pressed': String(cur === v), onclick: () => on(v) }, label)));
+  const setPref = (k, v) => { prefs[k] = v; store.set('prefs', prefs); giveBirds(S.sessions.filter(s => prefs.archived || !isArchived(s))); render(); };
+
+  function flockView() {
+    const list = shown();
+    const out = [
+      h('div', { class: 'bar' }, brand(), ...summaryChips(list), h('span', { class: 'sp' }),
+        seg([[false, 'Plain'], [true, 'Details']], prefs.details, v => setPref('details', v)),
+        h('button', { class: 'icon-btn', 'aria-label': 'Settings', 'aria-expanded': String(S.settings), onclick: () => { S.settings = !S.settings; render(); } }, '⚙')),
+    ];
+    if (S.settings) out.push(settings());
+    if (NATIVE && S.info) {
+      if (!S.info.access) out.push(h('div', { class: 'note needs' }, h('b', {}, 'Perch can\'t see which chat is open yet. '), 'It needs one Mac permission, called Accessibility. It only reads the windows of AI apps, and nothing leaves this Mac. ', h('button', { class: 'link', onclick: () => tell({ type: 'access' }) }, 'Let Perch see')));
+      else if (!list.length) out.push(h('div', { class: 'note' }, 'Open a chat in Claude, ChatGPT, Codex or Cursor. It gets a bird and shows up here.'));
+    }
+    if (S.demo) out.push(h('div', { class: 'note' }, h('b', {}, 'This is a pretend flock. '), 'These agents are made up so you can look around. ', mcp ? h('button', { class: 'link', onclick: connect }, 'Connect Claude to see yours') : null));
+    if (S.real) out.push(h('div', { class: 'note' }, h('b', {}, 'These are your real agents. '), 'Your Perch chat read them from Claude' + (S.snapAt ? ' ' + ago(S.snapAt) : '') + '. They refresh when that chat checks again. ', mcp ? h('button', { class: 'link', onclick: connect }, 'Try the live connection') : null));
+    if (S.err) out.push(errNote());
+    if (S.tip && list.length) out.push(h('div', { class: 'note' }, h('b', {}, 'Found ' + list.length + (list.length === 1 ? ' agent. ' : ' agents. ')), 'Each one got a bird. Tap an agent to see what it\'s doing or to pick a different bird. ', h('button', { class: 'link', onclick: () => { S.tip = false; store.set('tipDone', true); render(); } }, 'Got it')));
+    const front = list.filter(s => placeOf(s) === 'front'), back = list.filter(s => placeOf(s) === 'back');
+    if (!list.length && !NATIVE) out.push(h('div', { class: 'note' }, 'No agents are running right now. Start one in Claude and it lands here.'));
+    if (front.length) out.push(h('section', { class: 'sky', 'aria-label': 'Agents you talk to' }, h('h2', { class: 'rowhead' }, 'You talk to these'), h('div', { class: 'grid' }, ...front.map(tile))));
+    if (back.length) out.push(h('section', { class: 'backs', 'aria-label': 'Agents that work by themselves' }, h('h2', { class: 'rowhead' }, 'These work by themselves', h('span', {}, 'Nothing to do here unless one asks for you.')), h('div', { class: 'bgrid' }, ...back.map(backRow))));
+    out.push(h('div', { class: 'foot' }, h('span', { class: 'ro' }, 'read only'), h('span', {}, NATIVE ? 'Reading this Mac only. Agents show up the first time you open their chat.' : S.demo ? 'Pretend flock' : S.real ? 'Your agents, read by your Perch chat' + (S.snapAt ? ' ' + ago(S.snapAt) : '') : 'Claude connected' + (S.syncedAt ? ' · checked ' + ago(new Date(S.syncedAt).toISOString()) : '')), h('span', {}, 'ChatGPT, Codex and Cursor are next')));
+    return out;
+  }
+
+  function settings() {
+    if (NATIVE) {
+      const info = S.info || {};
+      return h('section', { class: 'sheet' }, h('h2', {}, 'Settings'),
+        h('div', { class: 'set' }, h('div', {}, h('b', {}, 'The bird'), h('span', {}, 'Pinned: drag it anywhere and it stays. Click it to open this window.')), seg([['pinned', 'Pinned'], ['cursor', 'Follows my cursor'], ['hidden', 'Hidden']], info.place || 'pinned', v => { tell({ type: 'place', place: v }); if (S.info) S.info.place = v; render(); })),
+        h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Motion'), h('span', {}, 'Still keeps one picture per mood in this window.')), seg([['lively', 'Lively'], ['calm', 'Calm'], ['still', 'Still']], prefs.motion, v => setPref('motion', v))),
+        h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Which chat is open'), h('span', {}, info.access ? (info.front ? 'In front now: ' + cut(info.front, 60) : 'Allowed. No AI chat is in front right now.') : 'Not allowed yet.')), info.access ? h('button', { class: 'btn ghost small', onclick: () => tell({ type: 'copySeen' }) }, 'Copy what Perch sees') : h('button', { class: 'btn small', onclick: () => tell({ type: 'access' }) }, 'Let Perch see')));
+    }
+    const rows = [
+      h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Motion'), h('span', {}, 'Still keeps one picture per mood, nothing moves.')), seg([['lively', 'Lively'], ['calm', 'Calm'], ['still', 'Still']], prefs.motion, v => setPref('motion', v))),
+      h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Sound'), h('span', {}, 'One short chirp, only when an agent starts needing you.')), seg([[true, 'On'], [false, 'Off']], prefs.sound, v => { primeSound(); setPref('sound', v); if (v) chirp(); })),
+      h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Archived agents'), h('span', {}, 'Show agents you\'ve archived in Claude.')), seg([[false, 'Hide'], [true, 'Show']], prefs.archived, v => setPref('archived', v))),
+    ];
+    if (S.inApp) rows.push(h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Perch app'), h('span', {}, 'You\'re in the Perch app now.'))));
+    else if (S.install === 'installed') rows.push(h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Perch app'), h('span', {}, 'Already installed on this computer. Open Perch from your Dock, Launchpad or Applications folder.'))));
+    else if (S.install !== 'available') rows.push(h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Perch app'), h('span', {}, 'To make Perch its own app, open this page in the Claude desktop app and choose Install as app from the page\'s menu.'))));
+    if (S.install === 'available') rows.push(h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Perch as its own app'), h('span', {}, 'Its own window and icon on this computer.')), h('button', { class: 'btn small', onclick: () => desktop.install.request().then(() => desktop.install.state()).then(s => { S.install = s; render(); }).catch(() => {}) }, 'Install')));
+    if (S.inApp && !S.trayOk) rows.push(h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Menu bar'), h('span', {}, 'Show "2 need you" in your menu bar.')), h('button', { class: 'btn small', onclick: async () => { try { const r = await desktop.permissions.request(['menu-bar', 'notifications']); S.trayOk = r['menu-bar'] === 'granted'; S.noteOk = r.notifications === 'granted'; updateTray(); render(); } catch {} } }, 'Turn on')));
+    rows.push(h('div', { class: 'set' }, h('div', {}, h('b', {}, S.demo ? 'Pretend flock' : 'Connection'), h('span', {}, S.demo ? 'Made-up agents for looking around.' : S.real ? 'Showing your real agents as your Perch chat last read them.' : 'Reading your Claude agents. Nothing is ever sent to them.')),
+      S.live ? h('button', { class: 'btn ghost small', onclick: tryDemo }, 'See the pretend flock') : h('span', { style: 'display:flex;gap:.4rem;flex-wrap:wrap' }, mcp ? h('button', { class: 'btn small', onclick: connect }, 'Connect Claude') : null, S.demo && S.snap && S.snap.length ? h('button', { class: 'btn ghost small', onclick: () => { useSnapshot(); render(); } }, 'See my real agents') : null, !S.demo ? h('button', { class: 'btn ghost small', onclick: tryDemo }, 'See the pretend flock') : null)));
+    return h('section', { class: 'sheet' }, h('h2', {}, 'Settings'), ...rows);
+  }
+
+  async function openAgent(id) { S.sel = id; S.view = 'agent'; S.detail = null; S.detailErr = null; S.preview = null; S.pick = false; render(); window.scrollTo(0, 0); await loadDetail(id); if (S.sel === id) render(); }
+
+  function agentView() {
+    const s = S.sessions.find(x => x.id === S.sel);
+    if (!s) return [h('button', { class: 'btn ghost small back', onclick: () => { S.view = 'flock'; render(); } }, '← Flock'), h('div', { class: 'note' }, 'This agent isn\'t in your flock any more.')];
+    const kind = kindOf(s.id), d = S.detail && S.detail.id === s.id ? S.detail : null;
+    let m = moodOf(s);
+    if (m === 'working' && d) m = d.stuck ? 'stuck' : Date.now() < (S.eggUntil || 0) ? 'egg' : d.thinking ? 'thinking' : 'working';
+    const shownMood = S.preview || m;
+    const line = lineOf(s);
+    const perch = h('div', { class: 'perch' + (shownMood === 'stuck' ? ' tilt' : shownMood === 'wait' ? ' sway' : '') }, birdCanvas(kind, shownMood), shownMood === 'needs' ? h('span', { class: 'say' }, SPECIES[kind].call) : null);
+    const big = h('section', { class: 'big' }, perch,
+      h('button', { class: 'btn ghost small', style: 'background:rgba(255,255,255,.6);border-color:rgba(26,34,48,.2);color:#1a2230', 'aria-expanded': String(!!S.pick), onclick: () => { S.pick = !S.pick; if (!S.pick) S.preview = null; render(); } }, S.pick ? 'Done' : 'Change bird'),
+      S.pick ? h('div', { class: 'picker' }, ...KINDS.map(k => { const c = birdCanvas(k, 'idle'); return h('button', { 'aria-pressed': String(k === kind), 'aria-label': SPECIES[k].name, onclick: () => { pickBird(s.id, k); render(); } }, c); })) : null,
+      S.pick ? h('div', { class: 'moods', role: 'group', 'aria-label': 'See what it does' }, ...[['working', 'Working'], ['thinking', 'Thinking'], ['egg', 'Task done'], ['needs', 'Needs you'], ['stuck', 'Stuck'], ['failed', 'Problem'], ['wait', 'Long wait'], ['sleepy', 'Sleepy'], ['done', 'All done'], ['asleep', 'Resting']].map(([k, l]) => h('button', { 'aria-pressed': String(S.preview === k), onclick: () => { S.preview = S.preview === k ? null : k; render(); } }, l))) : null);
+
+    const info = h('div', { class: 'info' },
+      h('h2', {}, s.title || 'Untitled agent'),
+      h('div', { class: 'status ' + m }, h('b', {}, WORD[m] + '. '), line ? cap(cut(line, 260)) : '',
+        prefs.details ? h('small', {}, String(s.status_bucket || s.session_status || 'pretend').replace(/SESSION_STATUS(_BUCKET)?_/, '').toLowerCase() + (S.demo ? '' : ' · ' + cut(s.id, 40))) : null));
+
+    const r = runsOf(s), where = placeOf(s);
+    const fact = (k, v) => (v ? h('div', { class: 'fact' }, h('span', {}, k), h('b', {}, v)) : null);
+    info.append(h('div', { class: 'facts' },
+      fact('Where it lives', whereOf(s)),
+      fact('Last worked', m === 'working' || m === 'thinking' || m === 'egg' || m === 'stuck' ? 'Right now' : cap(ago(s.updated_at))),
+      fact('How it runs', r.how.replace(/\.$/, '')),
+      r.jobs.length > 1 ? fact('Its schedules', r.jobs.map(j => (cronWords(j.cron) || 'On a schedule.').replace(/^Runs /, '').replace(/\.$/, '')).map(cap).join('. ')) : null,
+      r.last ? fact('Last ran by itself', cap(ago(r.last))) : null,
+      r.next ? fact('Next run', cap(upNext(r.next))) : null,
+      prefs.details && d?.model ? fact('Model', d.model) : null,
+      prefs.details && d?.ctxTokens ? fact('Memory used', Math.round(d.ctxTokens / 1000) + 'k tokens') : null,
+      h('div', { class: 'fact' }, h('span', {}, 'Show it'), seg([['front', 'Up front'], ['back', 'In the background']], where, v => { place[s.id] = v; store.set('place', place); render(); }))));
+    if (S.detailErr) info.append(h('div', { class: 'note bad' }, S.detailErr));
+    else if (!d) info.append(h('div', { class: 'note' }, 'Looking at what it\'s been doing…'));
+    else if (d.none) info.append(h('div', { class: 'note' }, 'Its steps and helpers show once the live connection works.'));
+    else {
+      if (d.eggs || d.total) {
+        const eggs = h('div', { class: 'eggs' }, ...Array.from({ length: Math.min(d.eggs, 24) }, () => smallCanvas(EGG, 5, 6)));
+        info.append(h('section', { class: 'sec' }, h('h3', {}, 'Eggs', h('span', {}, d.total ? d.eggs + ' of ' + d.total + ' tasks done' : d.eggs + (d.eggs === 1 ? ' task' : ' tasks') + ' finished lately')), eggs,
+          d.todos ? h('div', { class: 'steplist', style: 'margin-top:.5rem' }, ...d.todos.slice(0, 12).map(t => h('div', { class: 'srow' }, h('time', {}, t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'now' : 'next'), h('div', {}, cut(t.subject, 120))))) : null));
+      }
+      if (d.helpers.length) info.append(h('section', { class: 'sec' }, h('h3', {}, 'Helpers', h('span', {}, d.helpers.filter(x => x.working).length + ' working')),
+        h('div', { class: 'kids' }, ...d.helpers.map(k => h('div', { class: 'kid' }, (() => { const c = birdCanvas(kind, k.working ? 'working' : 'asleep'); c.setAttribute('aria-label', 'A small ' + SPECIES[kind].name.toLowerCase()); return c; })(), h('div', {}, k.job, h('small', {}, prefs.details ? (k.type + (k.detail ? ' · ' + cut(k.detail, 90) : '')) : (k.working ? k.plain : 'Reported back'))), h('span', { class: 'm' }, k.working ? 'working' : 'done'))))));
+      info.append(h('section', { class: 'sec' }, h('h3', {}, 'Recent steps', h('span', {}, prefs.details ? 'exact' : 'plain words')),
+        d.steps.length ? h('div', { class: 'steplist' }, ...d.steps.map(st => h('div', { class: 'srow' }, h('time', {}, clock(st.at)), h('div', {}, cut(st.plain, 120), prefs.details ? h('code', {}, st.detail) : null))))
+          : h('div', { class: 'note' }, 'No steps to show from its latest stretch.')));
+    }
+    info.append(h('div', { class: 'foot' }, h('span', { class: 'ro' }, 'read only'), h('span', {}, 'Perch never sends anything to this agent.'),
+      !S.demo && /^session_[A-Za-z0-9]+$/.test(String(s.id)) ? h('a', { href: 'https://claude.ai/code/' + s.id, target: '_blank', rel: 'noopener', style: 'color:inherit' }, 'Open in Claude') : null));
+
+    return [
+      h('div', { class: 'bar' }, h('button', { class: 'btn ghost small back', onclick: () => { S.view = 'flock'; S.sel = null; render(); } }, '← Flock'), h('span', { class: 'sp' }), seg([[false, 'Plain'], [true, 'Details']], prefs.details, v => setPref('details', v))),
+      h('div', { class: 'one' }, big, info),
+    ];
+  }
+
+  // =====================================================================
+  //  6. Start
+  // =====================================================================
+  if (NATIVE) {
+    S.view = 'flock'; S.tip = false;
+    let last = '';
+    window.perchNative = data => {
+      const sig = JSON.stringify(data); if (sig === last) return; last = sig;
+      S.sessions = Array.isArray(data.agents) ? data.agents : []; S.info = data.info || {};
+      if (S.view === 'agent' && S.sel) { const d = S.sessions.find(x => x.id === S.sel)?.detail; if (d) S.detail = { id: S.sel, steps: [], helpers: [], eggs: 0, total: null, todos: null, model: '', ctxTokens: 0, thinking: false, stuck: false, ...d }; }
+      render();
+    };
+    render();
+    tell({ type: 'ready' });
+    return;
+  }
+  render();
+  (async () => {
+    const use = n => (window.claude && typeof window.claude.use === 'function' ? window.claude.use(n).catch(() => null) : Promise.resolve(null));
+    [mcp, perms, desktop, db] = await Promise.all([use('mcp'), use('permissions'), use('desktop'), use('db')]);
+    S.canConnect = !!mcp;
+    if (desktop?.install) S.install = await desktop.install.state().catch(() => 'unavailable');
+    if (desktop?.app?.dock) desktop.app.dock.setIcon(iconUrl(false)).catch(() => {});
+    if (desktop?.tray) { S.inApp = true; try { const st = await desktop.permissions.state(); S.trayOk = st['menu-bar'] === 'granted'; S.noteOk = st.notifications === 'granted'; } catch {} }
+    if (db) {
+      try {
+        db.collection('flock').onSnapshot(snap => {
+          const rows = []; let at = null;
+          for (const d of snap.docs) { const v = d.data(); if (!v) continue; if (d.id === '_sync') { at = typeof v.at === 'string' ? v.at : null; continue; } rows.push({ ...v, id: d.id }); }
+          S.snap = rows; S.snapAt = at;
+          if (!S.live && !S.demo && rows.length) { useSnapshot(); afterSync(); render(); }
+        }, () => {});
+      } catch {}
+    }
+    // Already allowed on an earlier visit? Then go straight to your flock.
+    if (mcp && store.get('connected', false)) {
+      const st = perms ? await perms.state('mcp:' + SERVER).catch(() => 'unavailable') : 'prompt';
+      if (st === 'granted') { S.busy = true; render(); const ok = await loadSessions(true); S.busy = false; if (ok) S.view = 'flock'; }
+    }
+    render();
+  })();
+
+  window.__perch = { SPECIES, check() { const bad = []; for (const [k, s] of Object.entries(SPECIES)) { if (s.grid.length !== 20) bad.push(k + ' rows ' + s.grid.length); s.grid.forEach((r, i) => { if (r.length !== 16) bad.push(k + ' row ' + i + ' len ' + r.length); for (const ch of r) if (ch !== '.' && !s.pal[ch]) bad.push(k + ' row ' + i + ' unknown ' + ch); }); } return bad; }, digest, rowsOf, moodOf };
+})();
+</script>
