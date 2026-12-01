@@ -834,14 +834,17 @@ h1, h2, h3, p { margin: 0; }
     if (!list.length && !NATIVE) out.push(h('div', { class: 'note' }, 'No agents are running right now. Start one in Claude and it lands here.'));
     if (front.length) out.push(h('section', { class: 'sky', 'aria-label': 'Agents you talk to' }, h('h2', { class: 'rowhead' }, 'You talk to these'), h('div', { class: 'grid' }, ...front.map(tile))));
     if (back.length) out.push(h('section', { class: 'backs', 'aria-label': 'Agents that work by themselves' }, h('h2', { class: 'rowhead' }, 'These work by themselves', h('span', {}, 'Nothing to do here unless one asks for you.')), h('div', { class: 'bgrid' }, ...back.map(backRow))));
-    out.push(h('div', { class: 'foot' }, h('span', { class: 'ro' }, 'read only'), h('span', {}, NATIVE ? 'Reading this Mac only. Each chat is an agent. One you stop opening is forgotten after a week.' : S.demo ? 'Pretend flock' : S.real ? 'Your agents, read by your Perch chat' + (S.snapAt ? ' ' + ago(S.snapAt) : '') : 'Claude connected' + (S.syncedAt ? ' · checked ' + ago(new Date(S.syncedAt).toISOString()) : '')), h('span', {}, 'ChatGPT, Codex and Cursor are next')));
+    out.push(h('div', { class: 'foot' }, h('span', { class: 'ro' }, 'read only'), h('span', {}, NATIVE ? ((S.info && S.info.reports) || 'Reading this Mac only.') + ' Each chat is an agent. One you stop opening is forgotten after a week.' : S.demo ? 'Pretend flock' : S.real ? 'Your agents, read by your Perch chat' + (S.snapAt ? ' ' + ago(S.snapAt) : '') : 'Claude connected' + (S.syncedAt ? ' · checked ' + ago(new Date(S.syncedAt).toISOString()) : '')), h('span', {}, 'ChatGPT, Codex and Cursor are next')));
     return out;
   }
 
   function settings() {
     if (NATIVE) {
       const info = S.info || {};
+      const keyBox = h('input', { type: 'password', id: 'perch-key', placeholder: info.hasKey ? 'Key saved. Paste a new one to change it' : 'Paste your Perch key', autocomplete: 'off', style: 'flex:1;min-width:12rem;font:inherit;padding:.45rem .6rem;border-radius:10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink)' });
       return h('section', { class: 'sheet' }, h('h2', {}, 'Settings'),
+        h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Live reports'), h('span', {}, info.reports || 'No Perch key yet.')),
+          h('span', { style: 'display:flex;gap:.4rem;flex-wrap:wrap;flex:1;justify-content:flex-end' }, keyBox, h('button', { class: 'btn small', onclick: () => { if (keyBox.value.trim()) { tell({ type: 'key', key: keyBox.value.trim() }); keyBox.value = ''; } } }, 'Save'))),
         h('div', { class: 'set' }, h('div', {}, h('b', {}, 'The bird'), h('span', {}, 'Pinned: drag it anywhere and it stays. Click it to open this window.')), seg([['pinned', 'Pinned'], ['cursor', 'Follows my cursor'], ['hidden', 'Hidden']], info.place || 'pinned', v => { tell({ type: 'place', place: v }); if (S.info) S.info.place = v; render(); })),
         h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Motion'), h('span', {}, 'Still keeps one picture per mood in this window.')), seg([['lively', 'Lively'], ['calm', 'Calm'], ['still', 'Still']], prefs.motion, v => setPref('motion', v))),
         h('div', { class: 'set' }, h('div', {}, h('b', {}, 'Which chat is open'), h('span', {}, info.access ? (info.front ? 'In front now: ' + cut(info.front, 60) : 'Allowed. No AI chat is in front right now.') : 'Not allowed yet.')), info.access ? h('button', { class: 'btn ghost small', onclick: () => tell({ type: 'copySeen' }) }, 'Copy what Perch sees') : h('button', { class: 'btn small', onclick: () => tell({ type: 'access' }) }, 'Let Perch see')),

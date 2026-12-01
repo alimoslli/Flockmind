@@ -10,6 +10,7 @@ enum AgentState {
     case thinking     // you sent something and no step is running
     case finished     // it answered and is waiting for you
     case resting      // nothing for a while
+    case needsYou     // it is waiting for your OK (only an agent's own report can say this)
 }
 
 struct Agent {

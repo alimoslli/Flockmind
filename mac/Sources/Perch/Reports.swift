@@ -1,0 +1,94 @@
+import Foundation
+
+// Live reports. The Perch plug-in in each agent tells the Perch service what the agent is doing;
+// this asks the service what they said. READ ONLY: it only ever asks.
+
+/// What an agent last said about itself.
+struct Report {
+    var id: String
+    var isCloud: Bool
+    var project: String
+    /// "working", "needs" (it needs your OK) or "done".
+    var state: String
+    var line: String
+    var eggs: Int
+    var total: Int
+    var helpers: Int
+    var since: Date
+    var at: Date
+}
+
+final class ReportReader {
+    private let keyFile: URL
+    private let defaults = UserDefaults.standard
+    /// In plain words, how the connection is doing. Shown in the control center.
+    private(set) var status = "No Perch key yet."
+    private(set) var isLive = false
+
+    init() {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Perch", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        keyFile = folder.appendingPathComponent("key")
+    }
+
+    var server: String { defaults.string(forKey: "server") ?? "https://perch-ali-b745.vercel.app" }
+
+    /// Your Perch key, kept in a file only you can read.
+    var key: String {
+        ((try? String(contentsOf: keyFile, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func saveKey(_ key: String) {
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        try? clean.write(to: keyFile, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyFile.path)
+        status = clean.isEmpty ? "No Perch key yet." : "Checking your key."
+        isLive = false
+    }
+
+    /// Asks the service for every agent's last report. Calls back on the main thread; nil means it could not ask.
+    func fetch(_ done: @escaping ([Report]?) -> Void) {
+        let key = self.key
+        guard !key.isEmpty, let url = URL(string: server + "/api/flock") else {
+            status = "No Perch key yet."
+            isLive = false
+            done(nil)
+            return
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+            var reports: [Report]? = nil
+            var status = "Can't reach Perch right now."
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 401 {
+                status = "That Perch key isn't right."
+            } else if code == 200, let data = data,
+                      let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                      let rows = top["agents"] as? [[String: Any]] {
+                let number: (Any?) -> Double = { ($0 as? NSNumber)?.doubleValue ?? 0 }
+                reports = rows.compactMap { row in
+                    guard let id = row["id"] as? String, let state = row["state"] as? String else { return nil }
+                    return Report(
+                        id: id,
+                        isCloud: (row["where"] as? String) == "cloud",
+                        project: row["project"] as? String ?? "",
+                        state: state,
+                        line: row["line"] as? String ?? "",
+                        eggs: Int(number(row["eggs"])),
+                        total: Int(number(row["total"])),
+                        helpers: Int(number(row["helpers"])),
+                        since: Date(timeIntervalSince1970: number(row["since"]) / 1000),
+                        at: Date(timeIntervalSince1970: number(row["at"]) / 1000))
+                }
+                let count = reports?.count ?? 0
+                status = count == 0 ? "Connected. No agent has reported yet." : (count == 1 ? "Live. 1 agent is reporting." : "Live. \(count) agents are reporting.")
+            }
+            DispatchQueue.main.async {
+                self?.status = status
+                self?.isLive = reports != nil
+                done(reports)
+            }
+        }.resume()
+    }
+}

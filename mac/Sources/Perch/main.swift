@@ -35,6 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var timers: [Timer] = []
     private let defaults = UserDefaults.standard
     private let stamps = ISO8601DateFormatter()
+    private let reports = ReportReader()
+    /// What each agent last reported about itself.
+    private var remote: [Report] = []
+    private var isFetching = false
+    private var lastStep = ""
+    private var stepAt = Date.distantPast
 
     // What the bird last saw, so it can react to a change.
     private var focusId = ""
@@ -85,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         })
         timers.append(Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.readAgents() })
         timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.watchFront() })
+        timers.append(Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.fetchReports() })
         for timer in timers { RunLoop.main.add(timer, forMode: .common) }
         readAgents()
     }
@@ -189,11 +196,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return Agent(id: chat.key, title: title, project: chat.app, state: .resting, step: "", lastActive: now, eggs: 0, helpers: 0)
     }
 
-    /// Every agent Perch can see right now: the chats on screen, then Claude Code on this Mac.
+    // ---- Reading: what the agents report about themselves ----
+    private func fetchReports() {
+        guard !isFetching else { return }
+        isFetching = true
+        reports.fetch { [weak self] found in
+            guard let self = self else { return }
+            self.isFetching = false
+            if let found = found { self.remote = found }
+            self.noticeOthers()
+            self.refreshBird()
+            self.pushCenter()
+        }
+    }
+
+    /// The id a reporting agent goes by here: its chat's own key when Perch has seen that chat, so it keeps its name and bird.
+    private func reportId(_ report: Report) -> String {
+        seen.keys.first { $0.hasSuffix(report.id) } ?? "report:\(report.id)"
+    }
+
+    /// An agent as its own report describes it. Working goes stale after twenty minutes of silence.
+    private func agent(for report: Report) -> Agent {
+        let id = reportId(report)
+        let title = seen[id]?.title ?? (report.project.isEmpty ? "A Claude Code agent" : "Agent in \(report.project)")
+        let quiet = Date().timeIntervalSince(report.at)
+        let state: AgentState
+        switch report.state {
+        case "needs": state = quiet < 3600 ? .needsYou : .resting
+        case "working": state = quiet < 1200 ? .working : .resting
+        default: state = quiet < 600 ? .finished : .resting
+        }
+        return Agent(id: id, title: title, project: report.project, state: state, step: report.line,
+                     lastActive: state == .working ? report.since : report.at, eggs: report.eggs, helpers: report.helpers)
+    }
+
+    /// Every agent Perch knows about right now: the ones reporting, then the chats on screen, then Claude Code on this Mac.
+    /// An agent's own report wins over what Perch can guess from the screen.
     private var live: [Agent] {
-        let chats = open.map { agent(for: $0) }
-        let names = Set(chats.map { $0.title.lowercased() })
-        return chats + agents.filter { !names.contains($0.title.lowercased()) }
+        let reported = remote.map { agent(for: $0) }
+        var ids = Set(reported.map { $0.id })
+        let chats = open.map { agent(for: $0) }.filter { ids.insert($0.id).inserted }
+        let names = Set((reported + chats).map { $0.title.lowercased() })
+        return reported + chats + agents.filter { !names.contains($0.title.lowercased()) }
     }
 
     /// What Perch read from the app in front, as text, for checking by eye.
@@ -250,20 +294,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !followId.isEmpty, let chosen = all.first(where: { $0.id == followId }) { return chosen }
         if let inFront = all.first(where: { $0.id == frontKey }) { return inFront }
         let rank: (AgentState) -> Int = { state in
-            switch state { case .working: return 0; case .thinking: return 1; case .finished: return 2; case .resting: return 3 }
+            switch state { case .needsYou: return 0; case .working: return 1; case .thinking: return 2; case .finished: return 3; case .resting: return 4 }
         }
         return all.min { (rank($0.state), -$0.lastActive.timeIntervalSince1970) < (rank($1.state), -$1.lastActive.timeIntervalSince1970) }
     }
 
-    /// When one of the other agents finishes, the bird says so once.
+    /// When one of the other agents finishes or starts needing you, the bird says so once.
     private func noticeOthers() {
-        for agent in agents {
+        for agent in live {
             let before = otherStates[agent.id]
             otherStates[agent.id] = agent.state
-            guard let was = before, agent.id != focusId else { continue }
-            let wasBusy = was == .working || was == .thinking
-            if wasBusy && agent.state == .finished {
-                news = "\(String(agent.title.prefix(16))) is done!"
+            guard let was = before, was != agent.state, agent.id != focusId else { continue }
+            let name = String(agent.title.prefix(16))
+            if agent.state == .needsYou {
+                news = "\(name) needs you!"
+                newsUntil = Date().addingTimeInterval(12)
+            } else if (was == .working || was == .thinking) && agent.state == .finished {
+                news = "\(name) is done!"
                 newsUntil = Date().addingTimeInterval(8)
             }
         }
@@ -283,15 +330,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lastState = agent.state
             turnedAt = now
             // A different agent: its clocks start from what is known about it, not from the last one's.
-            thinkingSince = agent.state == .thinking ? agent.lastActive : now
+            thinkingSince = agent.state == .thinking || agent.state == .working ? agent.lastActive : now
+            lastStep = agent.step
+            stepAt = now
             finishedAt = agent.lastActive
         }
-        let isOpenChat = agent.id.hasPrefix("front:")
+        // Agents seen on screen or reporting say when they started; the ones read from this Mac's files don't.
+        let isOpenChat = !agents.contains { $0.id == agent.id }
+        if agent.step != lastStep { lastStep = agent.step; stepAt = now }
         if agent.eggs > lastEggs { eggUntil = now.addingTimeInterval(5) }
         lastEggs = agent.eggs
         let wasBusy = lastState == .working || lastState == .thinking
         let isBusy = agent.state == .working || agent.state == .thinking
-        if isBusy && !wasBusy { onItUntil = now.addingTimeInterval(2.5); thinkingSince = now }
+        if isBusy && !wasBusy { onItUntil = now.addingTimeInterval(2.5); thinkingSince = isOpenChat ? agent.lastActive : now }
         if agent.state == .thinking && lastState != .thinking { thinkingSince = isOpenChat ? agent.lastActive : now }
         if agent.state == .finished && lastState != .finished { finishedAt = isOpenChat ? agent.lastActive : now }
         lastState = agent.state
@@ -299,11 +350,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var show = BirdShow(kind: kind(of: agent.id), mood: .asleep, line: "", eggs: agent.eggs, helpers: agent.helpers, friends: [])
         show.friends = live.filter { $0.id != agent.id && ($0.state == .working || $0.state == .thinking) }.prefix(3).map { kind(of: $0.id) }
         switch agent.state {
-        case .working:
+        case .needsYou:
+            show.mood = .needsYou
+            show.line = "I need your OK"
+        case .working where now.timeIntervalSince(stepAt) < 7:
+            // A fresh step: say it for a few seconds, then go back to keeping busy.
             show.mood = .working
             show.line = agent.step.isEmpty ? "Working" : agent.step
-        case .thinking:
-            // A long think is never one still picture: the bird goes round a few things to do.
+        case .working, .thinking:
+            // A long wait is never one still picture: the bird goes round a few things to do.
             let waited = now.timeIntervalSince(thinkingSince)
             let round: [(Mood, String)] = [
                 (.thinking, "Thinking"), (.peck, "Snack break"), (.hum, "Humming a tune"),
@@ -322,7 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else { show.mood = .asleep; show.line = "" }
         case .resting:
             // The chat you have open and that is quiet: the bird is awake and says which chat it is.
-            if isOpenChat { show.mood = .idle } else { show.mood = .asleep }
+            if agent.id.hasPrefix("front:") && open.contains(where: { $0.key == agent.id }) { show.mood = .idle } else { show.mood = .asleep }
         }
         if now < onItUntil { show.mood = .onIt; show.line = "On it!" }
         if now < eggUntil && isBusy { show.mood = .egg; show.line = "Laid an egg!" }
@@ -341,13 +396,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard center.window.isVisible else { return }
         var rows: [[String: Any]] = []
         var listed = Set<String>()
-        for agent in agents {
+        var covered = Set<String>()
+        for report in remote {
+            let agent = self.agent(for: report)
+            covered.insert(agent.id)
+            listed.insert(agent.title.lowercased())
+            let mood: String
+            switch agent.state {
+            case .needsYou: mood = "needs"
+            case .working, .thinking: mood = "working"
+            case .finished: mood = "done"
+            case .resting: mood = "asleep"
+            }
+            let helper: [String: Any] = ["job": "A helper", "type": "helper", "plain": "Working", "detail": "", "working": true, "steps": 0]
+            var row: [String: Any] = [
+                "id": agent.id, "title": agent.title, "kind": kind(of: agent.id), "mood": mood,
+                "updated_at": stamps.string(from: report.at), "where": report.isCloud ? "Claude Code, in the cloud" : "Claude Code, on a computer",
+                "open": open.contains { $0.key == agent.id },
+                "detail": ["steps": agent.step.isEmpty ? [] : [["at": stamps.string(from: report.at), "plain": agent.step, "detail": ""]],
+                           "helpers": Array(repeating: helper, count: min(agent.helpers, 6)), "eggs": agent.eggs, "total": report.total > 0 ? report.total as Any : NSNull()],
+            ]
+            switch agent.state {
+            case .needsYou: row["post_turn_summary"] = ["needs_action": "It needs your OK"]
+            case .working, .thinking: row["task_summary"] = agent.step.isEmpty ? "Working" : agent.step
+            case .finished: row["post_turn_summary"] = ["recent_action": "Finished. Your turn"]
+            case .resting: row["post_turn_summary"] = ["recent_action": "Quiet"]
+            }
+            rows.append(row)
+        }
+        for agent in agents where !listed.contains(agent.title.lowercased()) {
             let mood: String
             switch agent.state {
             case .working: mood = "working"
             case .thinking: mood = "thinking"
             case .finished: mood = "done"
             case .resting: mood = "asleep"
+            case .needsYou: mood = "needs"
             }
             var row: [String: Any] = [
                 "id": agent.id, "title": agent.title, "kind": kind(of: agent.id), "mood": mood,
@@ -359,7 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rows.append(row)
             listed.insert(agent.title.lowercased())
         }
-        for (id, chat) in seen.sorted(by: { $0.value.lastSeen > $1.value.lastSeen }) where !listed.contains(chat.title.lowercased()) {
+        for (id, chat) in seen.sorted(by: { $0.value.lastSeen > $1.value.lastSeen }) where !covered.contains(id) && !listed.contains(chat.title.lowercased()) {
             let onScreen = open.first { $0.key == id }
             let busy = onScreen?.looksBusy ?? false
             let justDone = !busy && onScreen != nil && (doneAt[id].map { Date().timeIntervalSince($0) < 600 } ?? false)
@@ -374,7 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else { row["post_turn_summary"] = ["recent_action": onScreen != nil ? "On screen and quiet" : "Not on screen right now"] }
             rows.append(row)
         }
-        center.push(["agents": rows, "info": ["access": watcher.isAllowed, "place": overlay.place.rawValue, "front": front?.title ?? "", "report": String(seenReport().prefix(3000))]])
+        center.push(["agents": rows, "info": ["access": watcher.isAllowed, "place": overlay.place.rawValue, "front": front?.title ?? "", "report": String(seenReport().prefix(3000)), "reports": reports.status, "hasKey": !reports.key.isEmpty]])
     }
 
     private func handle(_ message: [String: Any]) {
@@ -395,6 +479,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let raw = message["place"] as? String, let place = Place(rawValue: raw) { setPlace(place) }
         case "access":
             watcher.ask()
+        case "key":
+            reports.saveKey(message["key"] as? String ?? "")
+            remote = []
+            fetchReports()
+            pushCenter()
         case "forget":
             if let id = message["id"] as? String { forget(id); refreshBird(); pushCenter() }
         case "follow":
@@ -424,6 +513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .working, .thinking: label = "Working now"
             case .finished: label = "Finished"
             case .resting: label = "Quiet"
+            case .needsYou: label = "Needs you"
             }
             let item = NSMenuItem(title: "\(agent.title)  ·  \(label)", action: #selector(pickFollow(_:)), keyEquivalent: "")
             item.target = self
