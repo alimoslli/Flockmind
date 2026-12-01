@@ -4,7 +4,7 @@ import AppKit
 // never takes a click, and either follows your cursor or sits at the top of the screen.
 
 enum Place: String {
-    case cursor, top, corner, hidden
+    case cursor, window, top, corner, hidden
 }
 
 /// What the bird shows right now.
@@ -69,6 +69,8 @@ final class Overlay {
     let panel: NSPanel
     let view = BirdView(frame: NSRect(origin: .zero, size: BirdView.size))
     var place: Place = .cursor { didSet { apply() } }
+    /// The open chat's window, measured from the top left of the main display. Nil when no AI app is in front.
+    var chatFrame: CGRect?
     private var spot = NSPoint.zero
     private var hasSpot = false
 
@@ -115,9 +117,22 @@ final class Overlay {
             guard let screen = NSScreen.main else { return .zero }
             return NSPoint(x: screen.frame.midX - CGFloat(13) * BirdView.unit, y: screen.visibleFrame.maxY - size.height)
         case .corner:
-            guard let screen = NSScreen.main else { return .zero }
-            return NSPoint(x: screen.visibleFrame.maxX - size.width - 12, y: screen.visibleFrame.minY + 12)
+            return cornerSpot()
+        case .window:
+            // Perched on top of the chat window, toward its right side. With no room above, just inside its top.
+            guard let chat = chatFrame, let main = NSScreen.screens.first else { return cornerSpot() }
+            let top = main.frame.maxY - chat.minY
+            var point = NSPoint(x: chat.maxX - size.width - 70, y: top - 6)
+            let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: chat.midX, y: top - 20)) } ?? main
+            if point.y + size.height > screen.visibleFrame.maxY { point.y = top - size.height - 44 }
+            if point.x < chat.minX { point.x = chat.minX + 8 }
+            return point
         }
+    }
+
+    private func cornerSpot() -> NSPoint {
+        guard let screen = NSScreen.main else { return .zero }
+        return NSPoint(x: screen.visibleFrame.maxX - BirdView.size.width - 12, y: screen.visibleFrame.minY + 12)
     }
 
     /// Called many times a second: glide a little of the way toward where the bird wants to be.

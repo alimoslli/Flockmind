@@ -7,6 +7,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let reader = AgentReader()
     private let overlay = Overlay()
     private let home = HomeWindow()
+    private let watcher = FrontWatcher()
+    private let watchQueue = DispatchQueue(label: "perch.watch", qos: .utility)
+    private var isWatching = false
+    /// The AI chat that was last in front. Kept while Perch itself is in front, so the window can show it.
+    private var front: FrontChat?
     private var statusItem: NSStatusItem!
     private var agents: [Agent] = []
     private var timers: [Timer] = []
@@ -34,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         home.setPlace(overlay.place)
         home.onPlace = { [weak self] place in self?.setPlace(place) }
         home.onQuit = { NSApp.terminate(nil) }
+        home.onAskAccess = { [weak self] in self?.watcher.ask() }
         buildMainMenu()
         NSApp.applicationIconImage = appIcon()
         openHome()
@@ -45,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if self.overlay.view.tick % 7 == 0 { self.refreshBird() }
         })
         timers.append(Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.readAgents() })
+        timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.watchFront() })
         for timer in timers { RunLoop.main.add(timer, forMode: .common) }
         readAgents()
     }
@@ -68,6 +75,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // ---- Which chat is open ----
+    private func watchFront() {
+        guard watcher.isAllowed else {
+            if home.window.isVisible { home.updateFront(allowed: false, words: "") }
+            return
+        }
+        // The first time Perch is allowed to look, the bird moves onto the chat window.
+        if !defaults.bool(forKey: "perchedOnce") {
+            defaults.set(true, forKey: "perchedOnce")
+            setPlace(.window)
+        }
+        guard !isWatching else { return }
+        isWatching = true
+        watchQueue.async { [weak self] in
+            guard let self = self else { return }
+            let seen = self.watcher.read()
+            DispatchQueue.main.async {
+                self.isWatching = false
+                // Perch itself in front reads as nil: keep what was there before.
+                if let seen = seen { self.front = seen.isAIApp ? seen : nil; self.lastFrontApp = seen.app }
+                self.overlay.chatFrame = self.front?.frame
+                if self.home.window.isVisible { self.home.updateFront(allowed: true, words: self.frontWords()) }
+                self.refreshBird()
+            }
+        }
+    }
+
+    private var lastFrontApp = ""
+
+    private func frontWords() -> String {
+        guard let chat = front else {
+            return "No AI app is in front. The app in front is \(lastFrontApp.isEmpty ? "not known yet" : lastFrontApp). Click on Claude, then come back here."
+        }
+        var lines = ["App: \(chat.app) (\(chat.bundleId))", "Chat: \(chat.title.isEmpty ? "no name found" : chat.title)", "Looks busy: \(chat.looksBusy ? "yes" : "no")", "Text Perch can read (\(chat.texts.count)):"]
+        lines.append(contentsOf: chat.texts.suffix(16).map { "· " + String($0.prefix(60)) })
+        return lines.joined(separator: "\n")
+    }
+
     // ---- One bird each: no two agents share one until there are more agents than kinds ----
     private var birds: [String: String] {
         get { defaults.dictionary(forKey: "birds") as? [String: String] ?? [:] }
@@ -86,10 +131,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         birds = given
     }
 
-    private func kind(of agent: Agent) -> String { birds[agent.id] ?? "chicken" }
+    private func kind(of agent: Agent) -> String {
+        if let kind = birds[agent.id], allSpecies[kind] != nil { return kind }
+        // A chat Perch has not met before (the one in front): it gets the kind used least so far.
+        var given = birds
+        var used: [String: Int] = [:]
+        for kind in given.values { used[kind, default: 0] += 1 }
+        let kind = kindOrder.min { (used[$0] ?? 0, kindOrder.firstIndex(of: $0) ?? 0) < (used[$1] ?? 0, kindOrder.firstIndex(of: $1) ?? 0) } ?? "chicken"
+        given[agent.id] = kind
+        birds = given
+        return kind
+    }
 
     /// The agent the bird stands for: the busiest one, else the one that last did anything.
     private var focus: Agent? {
+        // The chat you have open comes first: the bird stands for that one.
+        if let chat = front, !chat.title.isEmpty {
+            let name = chat.title.lowercased()
+            if let known = agents.first(where: { !$0.title.isEmpty && (name.contains($0.title.lowercased()) || $0.title.lowercased().contains(name)) }) { return known }
+            return Agent(id: "front:\(chat.app):\(chat.title)", title: chat.title, project: chat.app, state: chat.looksBusy ? .thinking : .resting, step: "", lastActive: Date(), eggs: 0, helpers: 0)
+        }
         let rank: (AgentState) -> Int = { state in
             switch state { case .working: return 0; case .thinking: return 1; case .finished: return 2; case .resting: return 3 }
         }
@@ -108,6 +169,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             focusId = agent.id
             lastEggs = agent.eggs
             lastState = agent.state
+            // A different agent: its clocks start from what is known about it, not from the last one's.
+            thinkingSince = now
+            finishedAt = agent.lastActive
         }
         if agent.eggs > lastEggs { eggUntil = now.addingTimeInterval(5) }
         lastEggs = agent.eggs
@@ -141,11 +205,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else if since < 205 { show.mood = .waiting; show.line = "Waiting for you." }
             else { show.mood = .asleep; show.line = "Dozed off waiting for you." }
         case .resting:
-            show.mood = .asleep
+            // The chat you have open and that is quiet: the bird is awake and says which chat it is.
+            if agent.id.hasPrefix("front:") { show.mood = .idle; show.line = agent.title } else { show.mood = .asleep }
         }
         if now < onItUntil { show.mood = .onIt; show.line = "On it!" }
         if now < eggUntil && isBusy { show.mood = .egg; show.line = "Laid an egg!" }
-        if !show.line.isEmpty && agents.count > 1 { show.line = "\(agent.title): \(show.line)" }
+        if !show.line.isEmpty && show.line != agent.title && (agents.count > 1 || agent.id.hasPrefix("front:")) { show.line = "\(agent.title): \(show.line)" }
         overlay.view.show = show
 
         statusItem.button?.image = birdImage(kind: show.kind, height: 18)
@@ -199,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         open.target = self
         menu.insertItem(open, at: 0)
         menu.insertItem(.separator(), at: 1)
-        for (place, title) in [(Place.cursor, "By my cursor"), (Place.top, "Top of the screen"), (Place.corner, "Bottom right corner"), (Place.hidden, "Hidden")] {
+        for (place, title) in [(Place.window, "On my chat window"), (Place.cursor, "By my cursor"), (Place.top, "Top of the screen"), (Place.corner, "Bottom right corner"), (Place.hidden, "Hidden")] {
             let item = NSMenuItem(title: title, action: #selector(pickPlace(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = place.rawValue
@@ -237,6 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openHome() {
         home.update(agents: agents) { [weak self] agent in self?.kind(of: agent) ?? "chicken" }
+        home.updateFront(allowed: watcher.isAllowed, words: frontWords())
         home.show()
     }
 
@@ -249,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Right-clicking the Dock icon: the same few controls.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        for (place, title) in [(Place.cursor, "Bird by my cursor"), (Place.top, "Bird at the top of the screen"), (Place.corner, "Bird in the bottom right corner"), (Place.hidden, "Hide the bird")] {
+        for (place, title) in [(Place.window, "Bird on my chat window"), (Place.cursor, "Bird by my cursor"), (Place.top, "Bird at the top of the screen"), (Place.corner, "Bird in the bottom right corner"), (Place.hidden, "Hide the bird")] {
             let item = NSMenuItem(title: title, action: #selector(pickPlace(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = place.rawValue

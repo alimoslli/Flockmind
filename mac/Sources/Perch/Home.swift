@@ -7,14 +7,18 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     let window: NSWindow
     private let list = NSStackView()
     private let placePicker = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let places: [(Place, String)] = [(.cursor, "By my cursor"), (.top, "Top of the screen"), (.corner, "Bottom right corner"), (.hidden, "Hidden")]
+    private let places: [(Place, String)] = [(.window, "On my chat window"), (.cursor, "By my cursor"), (.top, "Top of the screen"), (.corner, "Bottom right corner"), (.hidden, "Hidden")]
 
     var onPlace: ((Place) -> Void)?
     var onQuit: (() -> Void)?
+    var onAskAccess: (() -> Void)?
+    private let seeTitle = NSTextField(labelWithString: "Which chat is open")
+    private let seeButton = NSButton(title: "Let Perch see which chat is open", target: nil, action: nil)
+    private let seeLabel = NSTextField(wrappingLabelWithString: "")
 
     override init() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 480),
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 720),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false)
@@ -44,7 +48,16 @@ final class HomeWindow: NSObject, NSWindowDelegate {
         let quit = NSButton(title: "Quit Perch", target: self, action: #selector(quitPressed))
         quit.bezelStyle = .rounded
 
-        let column = NSStackView(views: [title, list, whereLabel, placePicker, note, quit])
+        seeTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        seeButton.target = self
+        seeButton.action = #selector(askPressed)
+        seeButton.bezelStyle = .rounded
+        seeLabel.font = .systemFont(ofSize: 11)
+        seeLabel.textColor = .secondaryLabelColor
+        seeLabel.maximumNumberOfLines = 22
+        seeLabel.widthAnchor.constraint(equalToConstant: 360).isActive = true
+
+        let column = NSStackView(views: [title, list, whereLabel, placePicker, seeTitle, seeButton, seeLabel, note, quit])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 12
@@ -127,4 +140,11 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func quitPressed() { onQuit?() }
+    @objc private func askPressed() { onAskAccess?() }
+
+    /// What Perch can see of the app in front, in plain words, so it can be checked by eye.
+    func updateFront(allowed: Bool, words: String) {
+        seeButton.isHidden = allowed
+        seeLabel.stringValue = allowed ? words : "Perch needs one Mac permission (Accessibility) to know which chat is in front. It only reads the windows of AI apps, and nothing leaves this Mac."
+    }
 }
