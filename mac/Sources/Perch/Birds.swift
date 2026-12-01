@@ -1,0 +1,282 @@
+import AppKit
+
+// The flock: pixel birds, 16 x 20 cells, facing you.
+// Every bird can do every behaviour; the kind is only the look.
+
+/// What the bird is doing. It picks the animation.
+enum Mood {
+    case idle, onIt, thinking, working, longWait, needsYou, egg, failed, done, waiting, asleep
+    case peck, hum, playCatch, stretch
+}
+
+struct Species {
+    let name: String
+    let call: String
+    let eyes: [[Int]]
+    let eyeArea: [Int]
+    let eyeColor: NSColor
+    let hasPupil: Bool
+    let beakX: Int, beakY: Int, beakW: Int, beakH: Int
+    let lid: Character
+    let wing: Character
+    let wingY: Int
+    let legY: Int
+    let palette: [Character: NSColor]
+    let grid: [[Character]]
+}
+
+let inkColor = hexColor("#1d1b22")
+let outlineColor = hexColor("#2a2433")
+
+func hexColor(_ hex: String) -> NSColor {
+    var text = hex
+    if text.hasPrefix("#") { text.removeFirst() }
+    let value = UInt32(text, radix: 16) ?? 0
+    return NSColor(
+        srgbRed: CGFloat((value >> 16) & 0xff) / 255,
+        green: CGFloat((value >> 8) & 0xff) / 255,
+        blue: CGFloat(value & 0xff) / 255,
+        alpha: 1)
+}
+
+/// Every kind of bird, read once from the list the web app also uses.
+let allSpecies: [String: Species] = {
+    var out: [String: Species] = [:]
+    guard let data = speciesJSON.data(using: .utf8),
+          let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return out }
+    for (kind, raw) in top {
+        guard let s = raw as? [String: Any],
+              let rows = s["grid"] as? [String],
+              let pal = s["pal"] as? [String: String],
+              let beak = s["beak"] as? [String: Any] else { continue }
+        var palette: [Character: NSColor] = [:]
+        for (key, hex) in pal { if let ch = key.first { palette[ch] = hexColor(hex) } }
+        let number: (Any?) -> Int = { ($0 as? NSNumber)?.intValue ?? 0 }
+        let eyes = (s["eyes"] as? [[Any]] ?? []).map { pair in pair.map { number($0) } }
+        let area = (s["eyeArea"] as? [Any])?.map { number($0) } ?? [0, 0, 2, 2]
+        out[kind] = Species(
+            name: s["name"] as? String ?? kind,
+            call: s["call"] as? String ?? "HEY!",
+            eyes: eyes,
+            eyeArea: area.count == 4 ? area : [0, 0, 2, 2],
+            eyeColor: (s["eyeCol"] as? String).map(hexColor) ?? inkColor,
+            hasPupil: (s["pupil"] as? Bool) ?? false,
+            beakX: number(beak["x"]), beakY: number(beak["y"]), beakW: number(beak["w"]), beakH: number(beak["h"]),
+            lid: (s["lid"] as? String)?.first ?? "w",
+            wing: (s["wing"] as? String)?.first ?? "s",
+            wingY: number(s["wingY"]),
+            legY: number(s["legY"]),
+            palette: palette,
+            grid: rows.map { Array($0) })
+    }
+    return out
+}()
+
+func species(_ kind: String) -> Species? { allSpecies[kind] ?? allSpecies["chicken"] }
+
+// The little scene the bird lives in, in cells: the bird on the left, helpers and eggs to its right.
+let sceneWidth = 68
+let sceneHeight = 30
+private let birdX = 5
+private let birdY = 8
+
+private let eggRows = [".kkk.", "kwwwk", "kwwwk", "kwwsk", "kwssk", ".kkk."].map { Array($0) }
+private let eggPalette: [Character: NSColor] = ["k": outlineColor, "w": hexColor("#fbf1dc"), "s": hexColor("#e2d3b1")]
+
+/// Draws with one cell as `unit` points, in a space whose y grows downward.
+struct Painter {
+    let ctx: CGContext
+    let unit: CGFloat
+    var dx: CGFloat = 0
+    var dy: CGFloat = 0
+    var scale: CGFloat = 1
+
+    func cell(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ color: NSColor) {
+        ctx.setFillColor(color.cgColor)
+        let u = unit * scale
+        ctx.fill(CGRect(x: (dx + CGFloat(x) * scale) * unit, y: (dy + CGFloat(y) * scale) * unit, width: CGFloat(w) * u, height: CGFloat(h) * u))
+    }
+
+    func moved(_ x: CGFloat, _ y: CGFloat, scale by: CGFloat = 1) -> Painter {
+        var next = self
+        next.dx += x * scale
+        next.dy += y * scale
+        next.scale *= by
+        return next
+    }
+
+    func rows(_ rows: [[Character]], _ palette: [Character: NSColor], at x: Int, _ y: Int) {
+        for (j, row) in rows.enumerated() {
+            for (i, ch) in row.enumerated() where ch != "." {
+                cell(x + i, y + j, 1, 1, palette[ch] ?? inkColor)
+            }
+        }
+    }
+}
+
+private func drawBody(_ p: Painter, _ s: Species, rows range: Range<Int>, skipRightLeg: Bool = false) {
+    for y in range where y < s.grid.count {
+        for (x, ch) in s.grid[y].enumerated() where ch != "." {
+            if skipRightLeg && x >= 8 { continue }
+            p.cell(x, y, 1, 1, s.palette[ch] ?? inkColor)
+        }
+    }
+}
+
+private enum EyeLook { case open, closed, happy }
+
+private func drawEyes(_ p: Painter, _ s: Species, _ look: EyeLook, glance: Int) {
+    for (i, eye) in s.eyes.enumerated() where eye.count >= 2 {
+        let ex = eye[0], ey = eye[1]
+        switch look {
+        case .open:
+            p.cell(ex, ey, 2, 2, s.eyeColor)
+            if s.hasPupil {
+                p.cell(ex + (i == 0 ? 1 : 0), ey + 1, 1, 1, inkColor)
+            } else {
+                p.cell(ex + (glance == 1 ? 1 : 0), ey + (glance == 2 ? 1 : 0), 1, 1, .white)
+            }
+        case .closed, .happy:
+            let a = s.eyeArea
+            p.cell(ex + a[0], ey + a[1], a[2], a[3], s.palette[s.lid] ?? .white)
+            p.cell(ex + a[0], look == .happy ? ey : ey + 1, a[2], 1, inkColor)
+        }
+    }
+}
+
+private func drawWings(_ p: Painter, _ s: Species, up: Bool) {
+    let color = s.palette[s.wing] ?? hexColor("#7d8797")
+    let cells: [(Int, Int)] = up ? [(-1, 0), (-2, -1), (-2, 0), (-3, -2), (-3, -1)] : [(-1, 0), (-2, 0), (-3, 1), (-2, 1)]
+    for (x, y) in cells {
+        p.cell(x, s.wingY + y, 1, 1, color)
+        p.cell(15 - x, s.wingY + y, 1, 1, color)
+    }
+}
+
+/// The bird in its scene. `tick` moves on about seven times a second.
+/// `eggs` are finished tasks (up to four drawn). `helpers` are side jobs out right now, each a small copy of the bird.
+func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: Int, eggs: Int, helpers: Int) {
+    guard let s = species(kind) else { return }
+    let scene = Painter(ctx: ctx, unit: unit)
+    let grey = hexColor("#7d8797")
+    let orange = hexColor("#e8922a")
+
+    // How the whole bird moves, and how its body bobs over its feet.
+    var hopX = 0, hopY = 0, bob = 0
+    switch mood {
+    case .onIt: hopY = [0, -2, 0, 0][tick % 4]
+    case .needsYou: hopY = tick % 2 == 0 ? 0 : -1
+    case .done: hopY = [0, -1, 0, 0][tick % 4]
+    case .failed: hopX = [0, -1, 0, 1][tick % 4]
+    case .hum: hopX = [0, 1, 0, -1][(tick / 2) % 4]
+    case .stretch: hopY = [0, -1, -1, 0][(tick / 3) % 4]
+    case .working: bob = tick % 4 == 1 ? 1 : 0
+    case .thinking: bob = (tick / 5) % 2
+    case .asleep: bob = (tick / 8) % 2
+    case .egg: bob = tick % 12 == 0 ? 1 : 0
+    case .peck: bob = [0, 2, 0, 2, 0, 0, 0, 0][(tick / 1) % 8]
+    case .playCatch: bob = tick % 9 == 7 ? 1 : 0
+    default: break
+    }
+
+    let bird = scene.moved(CGFloat(birdX + hopX), CGFloat(birdY + hopY))
+    let tapping = mood == .waiting
+    let tucked = mood == .longWait
+    drawBody(bird, s, rows: s.legY..<20, skipRightLeg: tapping || tucked)
+    if tapping {
+        let lifted = bird.moved(0, tick % 5 == 1 ? -1 : 0)
+        for y in s.legY..<20 where y < s.grid.count {
+            for (x, ch) in s.grid[y].enumerated() where ch != "." && x >= 8 { lifted.cell(x, y, 1, 1, s.palette[ch] ?? inkColor) }
+        }
+    }
+
+    let body = bird.moved(0, CGFloat(bob))
+    drawBody(body, s, rows: 0..<s.legY)
+
+    let happyMoods: [Mood] = [.egg, .done, .onIt, .hum, .stretch]
+    let happy = happyMoods.contains(mood)
+    let sleepy = mood == .asleep || mood == .longWait
+    let glance = (mood == .working || mood == .peck) ? 2 : (mood == .thinking ? 1 : 0)
+    if happy { drawEyes(body, s, .happy, glance: glance) }
+    else if sleepy { drawEyes(body, s, .closed, glance: glance) }
+    else { drawEyes(body, s, tick % 24 == 23 ? .closed : .open, glance: glance) }
+
+    if mood == .needsYou || mood == .onIt { drawWings(body, s, up: tick % 2 == 0) }
+    if mood == .stretch && (tick / 3) % 4 != 0 && (tick / 3) % 4 != 3 { drawWings(body, s, up: true) }
+    if (mood == .needsYou || mood == .done) && tick % 4 < 2 {
+        let last = s.beakY + s.beakH - 1
+        body.cell(s.beakX, last, s.beakW, 1, hexColor("#6b1f2a"))
+    }
+
+    // Small things around the bird.
+    switch mood {
+    case .working:
+        scene.cell(birdX + 2, 21, 12, 6, hexColor("#8b93a1"))
+        scene.cell(birdX + 3, 22, 10, 4, hexColor("#d5dae2"))
+        scene.cell(birdX + 7, 23, 2, 2, tick % 6 < 3 ? hexColor("#f2b630") : .white)
+        scene.cell(birdX + 1, 27, 14, 1, hexColor("#6d7584"))
+    case .thinking:
+        let dots = (tick / 3) % 4
+        for i in 0..<dots { scene.cell(22 + i * 3, 9 - i, 2, 2, grey) }
+    case .needsYou:
+        if tick % 6 < 4 {
+            scene.cell(24, 1, 2, 5, orange)
+            scene.cell(24, 7, 2, 2, orange)
+        }
+    case .longWait:
+        scene.cell(birdX + 13, birdY + 3 + (tick % 6), 1, 2, hexColor("#4f9fe0"))
+    case .asleep:
+        let drift = (tick / 4) % 4
+        if drift < 3 {
+            let z = scene.moved(CGFloat(22 + drift), CGFloat(6 - drift))
+            z.cell(0, 0, 3, 1, grey); z.cell(1, 1, 1, 1, grey); z.cell(0, 2, 3, 1, grey)
+        }
+    case .hum, .done:
+        let rise = (tick / 2) % 4
+        if rise < 3 {
+            let note = scene.moved(22, CGFloat(6 - rise))
+            note.cell(2, 0, 1, 2, orange); note.cell(0, 2, 3, 2, orange)
+        }
+    case .peck:
+        scene.cell(birdX + 4, 27, 1, 1, hexColor("#b98a4e"))
+        scene.cell(birdX + 10, 27, 1, 1, hexColor("#b98a4e"))
+    case .playCatch:
+        let height = [0, 2, 4, 5, 4, 2, 0, 0, 0][tick % 9]
+        scene.cell(birdX + 7, birdY - 2 - height, 2, 2, orange)
+    case .failed:
+        scene.cell(2, 25, 1, 1, hexColor("#6b4a2b")); scene.cell(1, 26, 3, 1, hexColor("#6b4a2b")); scene.cell(0, 27, 5, 1, hexColor("#6b4a2b"))
+    default: break
+    }
+
+    // Helpers out on a side job: each one a small copy of this bird.
+    let kids = min(max(helpers, 0), 2)
+    for i in 0..<kids {
+        let lift: CGFloat = (tick / 2 + i) % 4 == 1 ? -1 : 0
+        let small = scene.moved(CGFloat(23 + i * 9), 18 + lift, scale: 0.5)
+        drawBody(small, s, rows: 0..<20)
+        drawEyes(small, s, .open, glance: 0)
+    }
+
+    // Eggs: one per finished task. When everything is done they rock for joy.
+    let count = min(max(eggs, 0), 4)
+    let firstEgg = kids > 0 ? 24 + kids * 9 : 27
+    for i in 0..<count {
+        var lift = 0
+        if mood == .done { lift = (tick + i * 2) % 4 == 1 ? -1 : 0 }
+        if mood == .egg && i == count - 1 && tick % 12 == 0 { lift = -2 }
+        scene.rows(eggRows, eggPalette, at: firstEgg + i * 6, 22 + lift)
+    }
+}
+
+/// A small still picture of a bird, for the menu bar and the menus.
+func birdImage(kind: String, height: CGFloat) -> NSImage {
+    let unit = height / 20
+    let size = NSSize(width: 16 * unit, height: height)
+    return NSImage(size: size, flipped: true) { _ in
+        guard let ctx = NSGraphicsContext.current?.cgContext, let s = species(kind) else { return false }
+        let p = Painter(ctx: ctx, unit: unit)
+        drawBody(p, s, rows: 0..<20)
+        drawEyes(p, s, .open, glance: 0)
+        return true
+    }
+}

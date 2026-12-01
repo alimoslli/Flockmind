@@ -1,0 +1,23 @@
+name: Build Perch for Mac
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app
+        run: ./mac/build.sh
+      - name: Keep the app with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: Perch
+          path: mac/build/Perch.zip
+      - name: Put it on the downloads page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v0.1.${{ github.run_number }}" mac/build/Perch.zip --title "Perch 0.1.${{ github.run_number }}" --notes "Download Perch.zip, open it, and drag Perch to Applications."
