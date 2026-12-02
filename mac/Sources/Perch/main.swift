@@ -352,7 +352,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var given = birds
         var used: [String: Int] = [:]
         for kind in given.values { used[kind, default: 0] += 1 }
-        let kind = kindOrder.min { (used[$0] ?? 0, kindOrder.firstIndex(of: $0) ?? 0) < (used[$1] ?? 0, kindOrder.firstIndex(of: $1) ?? 0) } ?? "chicken"
+        // The rare bird is never handed out by itself: it is earned (it hatches from your 100th finished task).
+        let kind = kindOrder.filter { allSpecies[$0]?.rare != true }.min { (used[$0] ?? 0, kindOrder.firstIndex(of: $0) ?? 0) < (used[$1] ?? 0, kindOrder.firstIndex(of: $1) ?? 0) } ?? "chicken"
         given[id] = kind
         birds = given
         return kind

@@ -23,6 +23,8 @@ struct Species {
     let legY: Int
     let palette: [Character: NSColor]
     let grid: [[Character]]
+    /// The rare bird (the Phoenix): it hatches from your 100th finished task, sparkles, and is never given out by itself.
+    let rare: Bool
 }
 
 let inkColor = hexColor("#1d1b22")
@@ -67,7 +69,8 @@ let allSpecies: [String: Species] = {
             wingY: number(s["wingY"]),
             legY: number(s["legY"]),
             palette: palette,
-            grid: rows.map { Array($0) })
+            grid: rows.map { Array($0) },
+            rare: (s["rare"] as? Bool) ?? false)
     }
     return out
 }()
@@ -81,6 +84,18 @@ private let birdX = 5
 private let birdY = 8
 
 private let eggRows = [".kkk.", "kwwwk", "kwwwk", "kwwsk", "kwssk", ".kkk."].map { Array($0) }
+/// Eggs on the finer grid: a lit cap and a shaded side, 10 x 11 half-cells.
+private let fineEggRows = ["...kkkk...", "..kwhwwk..", ".kwhhwwwk.", ".kwhwwwwk.", "kwwwwwwwwk", "kwwwwwwwsk", "kwwwwwwwsk", "kwwwwwwssk", "kwwwwwsssk", ".kwwwssssk", "..kkkkkkk."].map { Array($0) }
+private let fineEggPalette: [Character: NSColor] = ["k": outlineColor, "w": hexColor("#fbf1dc"), "h": .white, "s": hexColor("#e2d3b1")]
+
+/// Draws one egg at (x, y) in cells, on the finer grid.
+func drawEgg(_ p: Painter, x: CGFloat, y: CGFloat) {
+    for (j, row) in fineEggRows.enumerated() {
+        for (i, ch) in row.enumerated() where ch != "." {
+            p.dot(x + CGFloat(i) / 2, y + CGFloat(j) / 2, 0.5, 0.5, fineEggPalette[ch] ?? outlineColor)
+        }
+    }
+}
 private let eggPalette: [Character: NSColor] = ["k": outlineColor, "w": hexColor("#fbf1dc"), "s": hexColor("#e2d3b1")]
 
 /// Draws with one cell as `unit` points, in a space whose y grows downward.
@@ -95,6 +110,13 @@ struct Painter {
         ctx.setFillColor(color.cgColor)
         let u = unit * scale
         ctx.fill(CGRect(x: (dx + CGFloat(x) * scale) * unit, y: (dy + CGFloat(y) * scale) * unit, width: CGFloat(w) * u, height: CGFloat(h) * u))
+    }
+
+    /// Like `cell`, for the half-cells of the finer drawing.
+    func dot(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: NSColor) {
+        ctx.setFillColor(color.cgColor)
+        let u = unit * scale
+        ctx.fill(CGRect(x: (dx + x * scale) * unit, y: (dy + y * scale) * unit, width: w * u, height: h * u))
     }
 
     func moved(_ x: CGFloat, _ y: CGFloat, scale by: CGFloat = 1) -> Painter {
@@ -114,11 +136,64 @@ struct Painter {
     }
 }
 
+/// A color made lighter (amount > 0) or darker (amount < 0).
+func toned(_ color: NSColor, _ amount: CGFloat) -> NSColor {
+    guard let c = color.usingColorSpace(.sRGB) else { return color }
+    let f: (CGFloat) -> CGFloat = { v in amount >= 0 ? v + (1 - v) * amount : v * (1 + amount) }
+    return NSColor(srgbRed: f(c.redComponent), green: f(c.greenComponent), blue: f(c.blueComponent), alpha: 1)
+}
+
+/// Each bird drawn at twice its grid: Scale2x rounds the stair-step edges, then a light rim on top edges and a soft
+/// shade on bottom edges add detail. Faces and moods still use the 16 x 20 grid. Made once per bird.
+private var fineGrids: [String: [[NSColor?]]] = [:]
+private func fineGrid(_ s: Species) -> [[NSColor?]] {
+    if let known = fineGrids[s.name] { return known }
+    let at: (Int, Int) -> Character = { x, y in
+        guard y >= 0, y < s.grid.count, x >= 0, x < s.grid[y].count else { return "." }
+        return s.grid[y][x]
+    }
+    var chars: [[Character]] = []
+    for y in 0..<20 {
+        var top: [Character] = [], bottom: [Character] = []
+        for x in 0..<16 {
+            let P = at(x, y), A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1)
+            top.append(C == A && C != D && A != B ? A : P)
+            top.append(A == B && A != C && B != D ? B : P)
+            bottom.append(D == C && D != B && C != A ? C : P)
+            bottom.append(B == D && B != A && D != C ? D : P)
+        }
+        chars.append(top)
+        chars.append(bottom)
+    }
+    var colors: [[NSColor?]] = []
+    for (y, row) in chars.enumerated() {
+        var line: [NSColor?] = []
+        for (x, ch) in row.enumerated() {
+            if ch == "." { line.append(nil); continue }
+            let base = s.palette[ch] ?? inkColor
+            if ch == "k" { line.append(base); continue }
+            let up: Character = y > 0 ? chars[y - 1][x] : "."
+            let down: Character = y + 1 < chars.count ? chars[y + 1][x] : "."
+            if up == "k" || up == "." { line.append(toned(base, 0.28)) }
+            else if down == "k" || down == "." { line.append(toned(base, -0.14)) }
+            else { line.append(base) }
+        }
+        colors.append(line)
+    }
+    fineGrids[s.name] = colors
+    return colors
+}
+
 private func drawBody(_ p: Painter, _ s: Species, rows range: Range<Int>, skipRightLeg: Bool = false) {
-    for y in range where y < s.grid.count {
-        for (x, ch) in s.grid[y].enumerated() where ch != "." {
-            if skipRightLeg && x >= 8 { continue }
-            p.cell(x, y, 1, 1, s.palette[ch] ?? inkColor)
+    let grid = fineGrid(s)
+    for y in (range.lowerBound * 2)..<min(range.upperBound * 2, grid.count) {
+        var x = 0
+        while x < 32 {
+            guard let color = grid[y][x], !(skipRightLeg && x >= 16) else { x += 1; continue }
+            var w = 1
+            while x + w < 32, let next = grid[y][x + w], next == color, !(skipRightLeg && x + w >= 16) { w += 1 }
+            p.dot(CGFloat(x) / 2, CGFloat(y) / 2, CGFloat(w) / 2, 0.5, color)
+            x += w
         }
     }
 }
@@ -274,6 +349,19 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
         friendX += 9
     }
 
+    // The rare bird sparkles, and its crest flickers like a flame.
+    if s.rare {
+        let gold = hexColor("#fff3b0")
+        let spots: [(CGFloat, CGFloat, Int)] = [(-0.5, 2, 0), (16.5, 4.5, 3), (0, 15, 5), (16.5, 16.5, 6), (8, -3.5, 2)]
+        for (sx, sy, phase) in spots where (tick / 2 + phase) % 8 < 2 {
+            let sp = bird.moved(sx, sy)
+            sp.dot(0, -0.5, 0.5, 1.5, gold)
+            sp.dot(-0.5, 0, 1.5, 0.5, gold)
+            sp.dot(0, 0, 0.5, 0.5, .white)
+        }
+        if tick % 6 < 3 { bird.dot(6, 0, 1, 1, gold); bird.dot(9, 1, 1, 1, gold) }
+    }
+
     // Eggs: one per finished task. When everything is done they rock for joy.
     let count = min(max(eggs, 0), 4)
     let firstEgg = max(27, friendX + 1)
@@ -281,7 +369,7 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
         var lift = 0
         if mood == .done { lift = (tick + i * 2) % 4 == 1 ? -1 : 0 }
         if mood == .egg && i == count - 1 && tick % 12 == 0 { lift = -2 }
-        scene.rows(eggRows, eggPalette, at: firstEgg + i * 6, 22 + lift)
+        drawEgg(scene, x: CGFloat(firstEgg + i * 6), y: CGFloat(22 + lift))
     }
 }
 
