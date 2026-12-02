@@ -560,7 +560,7 @@ func drawPerchBeam(_ g: CGContext, theme: HomeTheme, x0: CGFloat, x1: CGFloat, y
 
 /// The words on a sign wrap to at most four lines.
 private func signFont(_ theme: HomeTheme) -> NSFont {
-    theme.key == "rocket" ? NSFont.monospacedSystemFont(ofSize: 18, weight: .medium) : NSFont.systemFont(ofSize: 20, weight: .semibold)
+    NSFont.systemFont(ofSize: 20, weight: .semibold)
 }
 private let signLine: CGFloat = 27
 
@@ -604,16 +604,15 @@ func drawSign(_ g: CGContext, theme: HomeTheme, x: CGFloat, y: CGFloat, w: CGFlo
     let white = NSColor.white, inkC = color(ink)
     switch theme.key {
     case "rocket":
-        // A riveted mission-control screen: steel frame, dark glass, glowing green words, a blinking cursor.
-        box(g, ink, x - 3, y - 3, w + 6, h + 6); box(g, "#9aa4b4", x, y, w, h); box(g, "#c8d0dc", x, y, w, 3)
-        for (rx, ry) in [(6, 6), (w - 10, 6), (6, h - 10), (w - 10, h - 10)] as [(CGFloat, CGFloat)] { box(g, "#6c7586", x + rx, y + ry, 4, 4) }
-        box(g, "#0d1a14", x + 14, y + 10, w - 28, h - 20)
-        var k: CGFloat = 0
-        while k < h - 20 { boxA(g, rgba(92, 242, 166, 0.08), x + 14, y + 10 + k, w - 28, 1); k += 3 }
-        let green = color("#5cf2a6")
-        signTag(g, x + 22, y + 16, "> " + who, bg: color("#16301f"), fg: green, line: green, mono: true)
-        signWords(g, x + 22, y + 40, lines, theme: theme, color: green)
-        if Int(t / 500) % 2 == 1 { box(g, "#5cf2a6", x + w - 30, y + h - 22, 7, 3) }
+        // A riveted mission panel in the rocket's colours: steel frame, a red stripe, a deep navy screen with white
+        // words, and an amber cursor blinking.
+        box(g, ink, x - 3, y - 3, w + 6, h + 6); box(g, "#c8d0dc", x, y, w, h); box(g, "#eef1f5", x, y, w, 3)
+        box(g, "#e85a4f", x, y + h - 6, w, 4)
+        for (rx, ry) in [(6, 6), (w - 10, 6), (6, h - 14), (w - 10, h - 14)] as [(CGFloat, CGFloat)] { box(g, "#8590a4", x + rx, y + ry, 4, 4) }
+        box(g, "#1c2840", x + 14, y + 10, w - 28, h - 24)
+        signTag(g, x + 22, y + 16, who, bg: color("#e85a4f"), fg: .white, line: inkC, mono: false)
+        signWords(g, x + 22, y + 40, lines, theme: theme, color: color("#f2f4f7"))
+        if Int(t / 500) % 2 == 1 { box(g, "#ffcf3f", x + w - 30, y + h - 26, 7, 3) }
     case "lighthouse":
         // A navy sea-board: rope border and brass corners.
         box(g, ink, x - 3, y - 3, w + 6, h + 6); box(g, "#1f3557", x, y, w, h)
@@ -747,7 +746,7 @@ struct LabelLook {
 
 func labelLook(_ theme: HomeTheme) -> LabelLook {
     switch theme.key {
-    case "rocket": return LabelLook(bg: "#0d1a14", fg: "#5cf2a6", stick: "#6c7586", trim: "#2f7a55", name: "#9aa4b4", mono: true)
+    case "rocket": return LabelLook(bg: "#1c2840", fg: "#f2f4f7", stick: "#6c7586", trim: "#e85a4f", name: "#ff8a7f")
     case "lighthouse": return LabelLook(bg: "#1f3557", fg: "#f3f0e6", stick: "#8f6438", trim: "#e0b04a", name: "#e0b04a")
     case "ufo": return LabelLook(bg: "#0f2238", fg: "#e8f9ff", stick: "#9fe3f7", trim: "#9fe3f7", name: "#9fe3f7", glow: true)
     case "balloon": return LabelLook(bg: "#fff4dc", fg: "#2a2433", stick: "#7a5a3a", trim: "#ff7a59", name: "#c2452a")
