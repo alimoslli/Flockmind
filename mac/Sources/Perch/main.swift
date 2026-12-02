@@ -122,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         choir.on = soundsOn
         stage.onChirp = { [weak self] kind in self?.choir.chirp(kind) }
+        stage.toss.best = defaults.integer(forKey: "bestToss")
         stage.onTossStreak = { [weak self] streak in
             guard let self = self else { return }
             if streak > self.defaults.integer(forKey: "bestToss") { self.defaults.set(streak, forKey: "bestToss"); self.pushCenter() }

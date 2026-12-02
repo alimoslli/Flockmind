@@ -131,8 +131,9 @@ final class HomeView: NSView {
     var onDropped: ((CGPoint) -> Void)?
     /// Bird Choir: a bird chirps (you double-clicked it, or it landed on a stack).
     var onChirp: ((String) -> Void)?
-    /// Egg Toss: an egg let go from the nest, from this point with this speed (this view's points, per frame).
-    var onToss: ((CGPoint, CGVector) -> Void)?
+    /// Egg Toss: you're pulling an egg from the nest to this point on the screen; and you let go.
+    var onTossAim: ((CGPoint) -> Void)?
+    var onTossRelease: (() -> Void)?
     /// Bird Stack: how tall a stack just got.
     var onStacked: ((Int) -> Void)?
 
@@ -143,8 +144,6 @@ final class HomeView: NSView {
     private var stackSince: [String: Date] = [:]
     private var falling: [(id: String, kind: String, from: CGPoint, start: Date, dir: CGFloat)] = []
     private var carrying: (id: String, kind: String, at: CGPoint)?
-    /// Egg Toss: where you're pulling the egg to.
-    private var aim: CGPoint?
     private var pendingOpen: DispatchWorkItem?
     private var onTop: Set<String> { Set(stacks.values.flatMap { $0 }) }
     private func kindOf(_ id: String) -> String { perched.first { $0.id == id }?.kind ?? "chicken" }
@@ -251,16 +250,6 @@ final class HomeView: NSView {
         }
         // The bird you're carrying to a stack.
         if let c = carrying { drawBird(ctx, kind: c.kind, mood: .onIt, tick: tick, x: c.at.x - 16, y: c.at.y - 26, unit: 2, flip: left) }
-        // Egg Toss: the egg in your hand and a dotted line showing where it will go.
-        if let a = aim {
-            let from = nestTop, dx = from.x - a.x, dy = from.y - a.y
-            ctx.setFillColor(hexColor("#fff7e6").withAlphaComponent(0.85).cgColor)
-            for k in 1...6 {
-                let f = CGFloat(k) / 6
-                ctx.fill(CGRect(x: from.x + dx * f * 1.2 - 1, y: from.y + dy * f * 1.2 + 9 * f * f * 6 - 1, width: 2, height: 2))
-            }
-            drawNestEgg(ctx, x: a.x - 3, y: a.y - 3)
-        }
         ctx.setShouldAntialias(true)
         // Bubbles: neighbours take turns low and high so each has room without covering another.
         // Two-line bubbles are up to 34 points tall, so the high ones sit 38 points up and never touch the low ones.
@@ -371,11 +360,9 @@ final class HomeView: NSView {
             if hypot(p.x - start.x, p.y - start.y) > 4 { moved = true }
             if moved { carrying = (id, kindOf(id), p); needsDisplay = true }
         case .egg:
-            // Egg Toss: pull the egg back from the nest, at most a hand's length.
+            // Egg Toss: the egg comes out on its band and follows your pointer anywhere on the screen.
             moved = true
-            let c = nestTop, dx = p.x - c.x, dy = p.y - c.y, d = hypot(dx, dy), most: CGFloat = 110
-            aim = d > most ? CGPoint(x: c.x + dx / d * most, y: c.y + dy / d * most) : p
-            needsDisplay = true
+            onTossAim?(now)
         }
     }
 
@@ -390,11 +377,7 @@ final class HomeView: NSView {
                 if let i = birdAt(p), perched[i].id != id { stack(id, on: perched[i].id) }
                 else if let base = stacks.first(where: { entry in entry.value.contains { top in birdRectOf(top)?.contains(p) == true } })?.key { stack(id, on: base) }
             case .some(.egg):
-                if let a = aim {
-                    let pull = CGVector(dx: a.x - nestTop.x, dy: a.y - nestTop.y)
-                    if hypot(pull.dx, pull.dy) > 12 { onToss?(nestTop, CGVector(dx: -pull.dx * 0.22, dy: -pull.dy * 0.22)) }
-                }
-                aim = nil
+                onTossRelease?()
             default: break
             }
             return
@@ -613,9 +596,8 @@ final class Stage {
     /// Egg Toss: your streak after each throw (0 after a miss), and Bird Stack: a stack's height.
     var onTossStreak: ((Int) -> Void)?
     var onStacked: ((Int) -> Void)?
-    // ---- Egg Toss: the egg in the air ----
-    private var toss: (panel: NSPanel, at: CGPoint, v: CGVector)?
-    private var tossStreak = 0
+    // ---- Egg Toss ----
+    let toss = EggToss()
     private var asking = Set<String>()
     private var basePerched: [StageBird] = []
 
@@ -641,7 +623,17 @@ final class Stage {
         home.onChirp = { [weak self] kind in self?.onChirp?(kind) }
         dance.onChirp = { [weak self] kind in self?.onChirp?(kind) }
         home.onStacked = { [weak self] height in self?.onStacked?(height) }
-        home.onToss = { [weak self] from, v in self?.throwEgg(from: from, v: v) }
+        home.onTossAim = { [weak self] at in self?.toss.aim(at) }
+        home.onTossRelease = { [weak self] in self?.toss.release() }
+        toss.nest = { [weak self] in guard let self = self else { return .zero }; return self.onScreen(self.home.nestTop) }
+        toss.door = { [weak self] in self?.homeDoorOnScreen() ?? .zero }
+        toss.onChirp = { [weak self] in self?.onChirp?(self?.home.perched.randomElement()?.kind ?? "canary") }
+        toss.onStreak = { [weak self] streak, _ in self?.onTossStreak?(streak) }
+        toss.onEggOut = { [weak self] out in
+            guard let self = self else { return }
+            self.home.eggsInFlight = max(0, self.home.eggsInFlight + (out ? 1 : -1))
+            self.home.needsDisplay = true
+        }
         murmur.onHome = { [weak self] in
             guard let self = self else { return }
             // Everyone landed: the perch and any bird that was with you show again.
@@ -651,44 +643,6 @@ final class Stage {
             self.home.needsDisplay = true
         }
         apply()
-    }
-
-    /// Egg Toss: an egg leaves the nest and flies; catch it back in the nest to keep the streak going.
-    private func throwEgg(from: CGPoint, v: CGVector) {
-        guard toss == nil else { return }
-        let panel = overlayPanel(size: NSSize(width: 14, height: 16))
-        panel.contentView = TossEggView(frame: NSRect(x: 0, y: 0, width: 14, height: 16))
-        panel.ignoresMouseEvents = true
-        let start = onScreen(from)
-        // This view's points run downward; the screen's run upward.
-        toss = (panel, start, CGVector(dx: v.dx, dy: -v.dy))
-        home.eggsInFlight += 1
-        home.needsDisplay = true
-        panel.setFrameOrigin(CGPoint(x: start.x - 7, y: start.y - 8))
-        panel.orderFrontRegardless()
-    }
-
-    private func stepToss() {
-        guard var t = toss, let area = NSScreen.main?.frame else { return }
-        let nest = onScreen(home.nestTop)
-        let before = t.at
-        t.v.dy -= 0.9
-        t.at = CGPoint(x: t.at.x + t.v.dx, y: t.at.y + t.v.dy)
-        // Caught: falling, and crossing the nest's rim right above it.
-        let caught = t.v.dy < 0 && before.y >= nest.y - 2 && t.at.y <= nest.y + 4 && abs(t.at.x - nest.x) < 24
-        let lost = t.at.y < nest.y - 300 || t.at.x < area.minX - 40 || t.at.x > area.maxX + 40 || t.at.y < area.minY - 40
-        if caught || lost {
-            t.panel.orderOut(nil)
-            toss = nil
-            home.eggsInFlight = max(0, home.eggsInFlight - 1)
-            home.needsDisplay = true
-            tossStreak = caught ? tossStreak + 1 : 0
-            if caught { onChirp?(home.perched.first?.kind ?? "chicken") }
-            onTossStreak?(tossStreak)
-            return
-        }
-        t.panel.setFrameOrigin(CGPoint(x: (t.at.x - 7).rounded(), y: (t.at.y - 8).rounded()))
-        toss = t
     }
 
     /// Option+X: calls your agents out, or sends them home.
@@ -1000,7 +954,6 @@ final class Stage {
             move(&f, toward: youTarget(bird, t: t), id: bird.id)
         }
         stepTrips(now)
-        stepToss()
     }
 
     private func move(_ f: inout (panel: NSPanel, view: FlyerView, at: CGPoint), toward target: CGPoint, id: String, gentle: Bool = false) {
@@ -1011,18 +964,6 @@ final class Stage {
         if frameCount % 5 == 0 { f.view.tick = animTick; f.view.needsDisplay = true }
         flyers[id] = f
         place(id)
-    }
-}
-
-/// Egg Toss: the egg in the air.
-private final class TossEggView: NSView {
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.setShouldAntialias(false)
-        ctx.scaleBy(x: 2, y: 2)
-        drawNestEgg(ctx, x: 0.5, y: 0.5)
     }
 }
 
