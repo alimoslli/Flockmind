@@ -472,10 +472,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 lastDance = now
                 danceNow()
             }
-            if agent.state == .limited && lastStates[agent.id] != .limited && lastStates[agent.id] != nil {
-                let name = agent.title.hasPrefix("LF ") ? String(agent.title.dropFirst(3)) : agent.title
-                stage.home.notice = (who: short(name, 18), kind: kind(of: agent.id), words: "\(name) hit the usage limit and is out of juice\(agent.resets.isEmpty ? "" : " until \(agent.resets)").", until: now.addingTimeInterval(10))
-            }
             lastStates[agent.id] = agent.state
             if !agent.task.isEmpty { lastTask[agent.id] = agent.task }
             let before = lastEggs[agent.id]

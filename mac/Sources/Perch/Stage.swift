@@ -178,6 +178,8 @@ final class HomeView: NSView {
     /// The bird under your pointer, and when its sign rolls back up after you move away.
     private var hoverId: String?
     private var hoverUntil = Date.distantPast
+    /// The first bird that needs you, and what it's asking: the sign rolls down for it until you answer.
+    var needsNote: (who: String, kind: String, words: String, id: String)?
     /// Something the whole flock wants you to know for a moment (your usage limit), shown on the sign.
     var notice: (who: String, kind: String, words: String, until: Date)?
     /// How much of your usage limit is used, once it's 80% or more: a small battery shows on the labels.
@@ -296,7 +298,8 @@ final class HomeView: NSView {
         (done as NSString).draw(at: CGPoint(x: badge.minX + 7, y: badge.minY + 1.5), withAttributes: [.font: font, .foregroundColor: hexColor("#fff7e6")])
     }
 
-    /// Each bird holds up a label: its name and a few words. A label sits as low as it can without touching another.
+    /// A bird holds up a label (its name and a few words) when you point at it; your open chat's bird always does.
+    /// A label sits as low as it can without touching another.
     private func drawLabels(_ ctx: CGContext, hidden: Set<String>) {
         let look = labelLook(theme)
         var ends: [CGFloat] = [-.infinity, -.infinity]
@@ -306,6 +309,9 @@ final class HomeView: NSView {
         for i in order {
             let bird = perched[i]
             guard !bird.line.isEmpty, !away.contains(bird.id), !hidden.contains(bird.id), (stacks[bird.id] ?? []).isEmpty else { continue }
+            // Only the bird you're pointing at, and the bird of the chat you have open, hold up a label.
+            let hovered = bird.id == hoverId && hoverUntil > Date()
+            guard hovered || bird.isYou || bird.needs else { continue }
             let flag: LabelFlag = bird.needs ? .needs : bird.mood == .knockedOut ? .out : bird.mood == .done ? .done : .none
             let text: String
             switch flag {
@@ -330,20 +336,11 @@ final class HomeView: NSView {
         ctx.restoreGState()
     }
 
-    /// What the sign shows now, and for which bird: the bird under your pointer; a word for the whole flock (your usage
-    /// limit); a bird that just finished, with its "In short"; nothing otherwise (rolled up).
+    /// What the sign shows now: a bird that needs you (what it's asking), or a word about your usage limit. Nothing
+    /// otherwise: it stays rolled up.
     private func signContent(_ hidden: Set<String>) -> (slot: Int?, who: String, kind: String, words: String, id: String?)? {
-        let now = Date()
-        let shown = perched.enumerated().filter { !away.contains($0.element.id) && !hidden.contains($0.element.id) && !$0.element.line.isEmpty }
-        if let id = hoverId, hoverUntil > now, let hit = shown.first(where: { $0.element.id == id }) {
-            let b = hit.element
-            return (hit.offset, b.name, b.kind, b.mood == .done && !b.ask.isEmpty ? b.ask : b.line, b.id)
-        }
-        if let n = notice, n.until > now { return (nil, n.who, n.kind, n.words, nil) }
-        if let hit = shown.first(where: { $0.element.mood == .done }) {
-            let b = hit.element
-            return (hit.offset, b.name, b.kind, b.ask.isEmpty ? b.line : b.ask, b.id)
-        }
+        if let n = needsNote { return (perched.firstIndex { $0.id == n.id }, n.who, n.kind, n.words, n.id) }
+        if let n = notice, n.until > Date() { return (nil, n.who, n.kind, n.words, nil) }
         return nil
     }
 
@@ -412,12 +409,13 @@ final class HomeView: NSView {
     }
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if let i = birdAt(p) { hoverId = perched[i].id; hoverUntil = .distantFuture; needsDisplay = true }
-        else if let sign = signRect, sign.contains(p), hoverId != nil { hoverUntil = .distantFuture }
-        else if hoverUntil == .distantFuture { hoverUntil = Date().addingTimeInterval(1) }
+        // Only redraw when the bird under the pointer changes.
+        if let i = birdAt(p) {
+            if hoverId != perched[i].id || hoverUntil != .distantFuture { hoverId = perched[i].id; hoverUntil = .distantFuture; needsDisplay = true }
+        } else if hoverUntil == .distantFuture { hoverUntil = Date().addingTimeInterval(0.6) }
     }
     override func mouseExited(with event: NSEvent) {
-        if hoverUntil == .distantFuture { hoverUntil = Date().addingTimeInterval(1) }
+        if hoverUntil == .distantFuture { hoverUntil = Date().addingTimeInterval(0.6) }
     }
 
     /// The nest: a rope from the house, a woven twig cup, and today's eggs peeking over its rim.
@@ -853,6 +851,7 @@ final class Stage {
     /// Hands the stage what to show now.
     func show(perched: [StageBird], extra: Int, you: StageBird?, needy: [StageBird], state: HomeState) {
         basePerched = perched
+        home.needsNote = needy.first.map { (who: $0.name, kind: $0.kind, words: $0.ask.isEmpty ? $0.line.prefix(1).uppercased() + $0.line.dropFirst() : $0.ask, id: $0.id) }
         home.extra = extra
         home.state = state
         self.you = you
