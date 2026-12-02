@@ -40,14 +40,17 @@ final class ControlCenter: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             return
         }
         let head = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>body{margin:0;font:14px system-ui}img{max-width:100%}[hidden]{display:none!important}</style></head><body>"
+        // The birds are drawn by the same code as the preview page, kept beside the page.
+        let birds = Bundle.main.url(forResource: "birds", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        let full = "<script>" + birds + "</script>" + page
         // Kept as a file of its own so the page remembers your settings between launches.
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Perch", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent("control.html")
-        if (try? (head + page + "</body></html>").write(to: file, atomically: true, encoding: .utf8)) != nil {
+        if (try? (head + full + "</body></html>").write(to: file, atomically: true, encoding: .utf8)) != nil {
             web.loadFileURL(file, allowingReadAccessTo: folder)
         } else {
-            web.loadHTMLString(head + page + "</body></html>", baseURL: nil)
+            web.loadHTMLString(head + full + "</body></html>", baseURL: nil)
         }
     }
 

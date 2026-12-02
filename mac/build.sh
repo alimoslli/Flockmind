@@ -13,6 +13,7 @@ BUILD="${BUILD_NUMBER:-0}"
 plutil -replace CFBundleVersion -string "$BUILD" build/Perch.app/Contents/Info.plist
 plutil -replace CFBundleShortVersionString -string "1.1.$BUILD" build/Perch.app/Contents/Info.plist
 cp Resources/control.html build/Perch.app/Contents/Resources/control.html
+cp Resources/birds.js build/Perch.app/Contents/Resources/birds.js
 # The logo: the PNGs in Icon/ become one Mac icon file.
 rm -rf build/Perch.iconset && cp -R Icon build/Perch.iconset
 iconutil -c icns build/Perch.iconset -o build/Perch.app/Contents/Resources/Perch.icns

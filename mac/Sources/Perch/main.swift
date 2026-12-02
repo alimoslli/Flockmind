@@ -1,27 +1,36 @@
 import AppKit
 
-// Perch for Mac. A chicken on a branch at the edge of your screen that shows what your AI agents are doing.
+// Perch for Mac. Your AI agents as birds, living on the edge of your screen.
 // Read only: it looks, and never sends anything to an agent.
 //
-// What it shows, one thing at a time:
-//   - just the bird, napping, when nothing is happening;
-//   - two or three words on a sign while an agent works, with eggs for finished tasks and small birds for helpers;
-//   - a card for three things only: an agent needs your OK, an agent finished, and what happened while you were away.
+// What it shows:
+//   - a home on the screen's edge (you pick which), with a perch where chats that are working sit, each with a small
+//     bubble saying what it is doing; finished tasks are eggs that fly into the home;
+//   - the bird of the chat you're in, which comes down to you while you wait;
+//   - a bird that needs you, which flies to the middle of the screen until you tap it.
 
-/// A chat Perch has seen in an AI app. It is remembered, so it stays in the control center.
+/// A chat Perch has seen in an AI app. It is remembered, so it stays in the Perch window.
 struct SeenChat {
     var title: String
     var app: String
     var lastSeen: Date
 }
 
+/// A task a chat finished today, for the Perch window.
+struct DoneItem: Codable {
+    var id: String
+    var name: String
+    var kind: String
+    var text: String
+    var at: Date
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let reader = AgentReader()
-    private let overlay = Overlay()
+    private let stage = Stage()
     private let center = ControlCenter()
     private let watcher = FrontWatcher()
     private let reports = ReportReader()
-    private let flock = FlockPanel()
     private let updater = Updater()
     private let watchQueue = DispatchQueue(label: "perch.watch", qos: .utility)
     private let defaults = UserDefaults.standard
@@ -35,7 +44,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // What Perch knows, from three places.
     /// Claude Code on this Mac, read from its own files.
     private var agents: [Agent] = []
-    /// What each agent last reported about itself (the Perch plug-in).
     /// Every report Perch has received, kept on this Mac, newest per chat. The Perch service only remembers chats
     /// that are busy right now, so Perch keeps its own memory: a chat that finished an hour ago is still known.
     private var remote: [Report] = []
@@ -46,31 +54,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The chat in the AI app you last had in front.
     private var frontKey = ""
-    /// The agent you chose for the bird, or "" for "the chat I have open".
+    /// The agent you chose to follow, or "" for "the chat I have open".
     private var followId = ""
     private var busyBefore: [String: Bool] = [:]
     private var busySince: [String: Date] = [:]
     private var doneAt: [String: Date] = [:]
 
-    // What the bird last saw of the agent it stands for, so it can react to a change.
-    private var focusId = ""
-    private var lastState: AgentState = .resting
-    private var lastEggs = 0
-    private var lastStep = ""
-    private var stepAt = Date.distantPast
-    private var busyFrom = Date.distantPast
-    private var onItUntil = Date.distantPast
-    private var eggUntil = Date.distantPast
-    private var turnedAt = Date.distantPast
-
-    // Cards. Never two at once: needs your OK first, then what happened while you were away, then done.
-    private var states: [String: AgentState] = [:]
-    private var doneCard: Card?
-    private var awayCard: Card?
-    /// What every agent was doing when you went away, to tell you what changed.
-    private var awaySnapshot: [String: (state: AgentState, eggs: Int)]?
-    /// Needs-your-OK cards you already acted on, so they don't come straight back.
-    private var handled = Set<String>()
+    // What each chat was last seen doing, to notice a change (a new egg, a start).
+    private var lastEggs: [String: Int] = [:]
+    private var lastStates: [String: AgentState] = [:]
+    private var startedAt: [String: Date] = [:]
+    /// What each chat was last working on, so a finished task can be named.
+    private var lastTask: [String: String] = [:]
+    /// Tasks finished today, newest last.
+    private var doneLog: [DoneItem] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -82,35 +79,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         loadSeen()
         loadReports()
+        loadDone()
         followId = defaults.string(forKey: "follow") ?? ""
-        overlay.setUnit(defaults.string(forKey: "size") == "small" ? 2 : 3)
-        if defaults.object(forKey: "edgeY") != nil { overlay.edgeY = CGFloat(defaults.double(forKey: "edgeY")) }
-        // Older versions had other places for the bird: anything unknown is now "pinned".
-        overlay.place = Place(rawValue: defaults.string(forKey: "place") ?? "") ?? .pinned
-        overlay.view.onBird = { [weak self] in self?.toggleFlock() }
-        overlay.view.onFriend = { [weak self] id in self?.follow(id) }
-        flock.view.onPick = { [weak self] id in self?.follow(id); self?.flock.hide() }
-        flock.view.onOpen = { [weak self] id in self?.flock.hide(); self?.openChat(id) }
-        flock.view.onFollowFront = { [weak self] in self?.follow(""); self?.flock.hide() }
-        flock.view.onCenter = { [weak self] in self?.flock.hide(); self?.openCenter() }
-        flock.view.onFixAccess = { [weak self] in self?.flock.hide(); self?.fixAccess() }
-        flock.view.onRename = { [weak self] id in self?.rename(id) }
-        overlay.view.onCardButton = { [weak self] card in self?.pressed(card) }
-        overlay.view.onMoved = { [weak self] origin in
-            self?.overlay.edgeY = origin.y
-            self?.defaults.set(Double(origin.y), forKey: "edgeY")
+        // The stage: your home, its perch, and how the birds behave, as you left them.
+        stage.home.theme = homeTheme(defaults.string(forKey: "home") ?? "honey")
+        if defaults.object(forKey: "perchLength") != nil { stage.home.perchLength = CGFloat(defaults.double(forKey: "perchLength")) }
+        stage.mode = BirdMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .box
+        if defaults.object(forKey: "dropX") != nil { stage.dropPoint = CGPoint(x: defaults.double(forKey: "dropX"), y: defaults.double(forKey: "dropY")) }
+        if defaults.object(forKey: "homeY") != nil { stage.edgeY = CGFloat(defaults.double(forKey: "homeY")) }
+        stage.unit = defaults.string(forKey: "size") == "small" ? 2 : 3
+        stage.hidden = defaults.string(forKey: "place") == "hidden"
+        stage.onHouse = { [weak self] in self?.openCenter() }
+        stage.onOpen = { [weak self] id in self?.openChat(id) }
+        stage.onDropped = { [weak self] point in
+            self?.defaults.set(Double(point.x), forKey: "dropX")
+            self?.defaults.set(Double(point.y), forKey: "dropY")
+            self?.defaults.set(BirdMode.drop.rawValue, forKey: "mode")
+            self?.pushCenter()
         }
+        stage.onEdgeMoved = { [weak self] y in self?.defaults.set(Double(y), forKey: "homeY") }
+        stage.onLength = { [weak self] length in self?.defaults.set(Double(length), forKey: "perchLength"); self?.refreshBird() }
+        stage.apply()
         center.onMessage = { [weak self] message in self?.handle(message) }
         buildMainMenu()
         NSApp.applicationIconImage = appIcon()
-        // The Perch window opens by itself only the first time; after that the bird is the way in.
+        // The Perch window opens by itself only the first time; after that the house is the way in.
         if !defaults.bool(forKey: "welcomed") { defaults.set(true, forKey: "welcomed"); openCenter() }
 
-        timers.append(Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+        // About thirty frames a second for the birds and eggs; what they show is worked out twice a second.
+        var frames = 0
+        timers.append(Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             guard let self = self else { return }
-            self.overlay.view.tick += 1
-            if self.flock.isShown { self.flock.view.tick = self.overlay.view.tick }
-            if self.overlay.view.tick % 4 == 0 { self.refreshBird() }
+            self.stage.step()
+            frames += 1
+            if frames % 15 == 0 { self.refreshBird() }
         })
         timers.append(Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.readAgents() })
         timers.append(Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.watchFront() })
@@ -119,12 +121,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.watchFront()
         }
         timers.append(Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.fetchReports() })
-        timers.append(Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.watchAway() })
         // Perch keeps itself up to date: soon after it opens, then every three hours.
         timers.append(Timer.scheduledTimer(withTimeInterval: 3 * 3600, repeats: true) { [weak self] _ in self?.checkForUpdate() })
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.checkForUpdate() }
         for timer in timers { RunLoop.main.add(timer, forMode: .common) }
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.overlay.settle() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.stage.apply() }
         readAgents()
         fetchReports()
         // Asked once: following the chat you're on needs the Mac's permission.
@@ -361,75 +362,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func short(_ title: String, _ count: Int = 18) -> String { title.count > count ? String(title.prefix(count - 1)) + "…" : title }
 
-    // ---- Cards ----
-    /// An agent just finished: one card, for a few seconds.
+    // ---- Noticing changes: a chat that starts, and a task that finishes (an egg) ----
     private func noticeChanges() {
+        let now = Date()
         for agent in live {
-            let before = states[agent.id]
-            states[agent.id] = agent.state
-            guard let was = before, was != agent.state else { continue }
-            if agent.state != .needsYou { handled.remove(agent.id) }
-            if (was == .working || was == .thinking || was == .needsYou) && agent.state == .finished {
-                let tasks = agent.eggs == 1 ? "1 task finished" : "\(agent.eggs) tasks finished"
-                doneCard = Card(kind: .done, agentId: agent.id, bird: kind(of: agent.id), title: "\(short(agent.title)) is done",
-                                lines: agent.eggs > 0 ? [(bird: nil, text: tasks)] : [], button: "Go to its chat", until: Date().addingTimeInterval(4.5))
+            let wasBusy = lastStates[agent.id].map { $0 == .working || $0 == .thinking } ?? true
+            let isBusy = agent.state == .working || agent.state == .thinking
+            if isBusy && !wasBusy { startedAt[agent.id] = now }
+            lastStates[agent.id] = agent.state
+            if !agent.task.isEmpty { lastTask[agent.id] = agent.task }
+            let before = lastEggs[agent.id]
+            lastEggs[agent.id] = agent.eggs
+            // A new egg: it flies into the home, and the finished task joins today's list.
+            if let before = before, agent.eggs > before {
+                let what = lastTask[agent.id] ?? (agent.step.isEmpty ? "Finished a task" : agent.step)
+                for _ in 0..<min(agent.eggs - before, 5) {
+                    doneLog.append(DoneItem(id: agent.id, name: agent.title, kind: kind(of: agent.id), text: what, at: now))
+                    stage.layEgg(from: agent.id)
+                }
+                defaults.set(defaults.integer(forKey: "eggsEver") + agent.eggs - before, forKey: "eggsEver")
+                saveDone()
             }
         }
     }
 
-    /// Notices when you go away and when you come back. Away is thirty minutes without touching the Mac
-    /// (which covers a locked or sleeping Mac too). Coming back shows one card with what changed.
-    private func watchAway() {
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        if idle >= 1800 && awaySnapshot == nil {
-            var snapshot: [String: (state: AgentState, eggs: Int)] = [:]
-            for agent in live { snapshot[agent.id] = (state: agent.state, eggs: agent.eggs) }
-            awaySnapshot = snapshot
-        } else if idle < 20, let before = awaySnapshot {
-            awaySnapshot = nil
-            var lines: [(bird: String?, text: String)] = []
-            // What needs you first, then what finished, then what is still going.
-            for agent in live where agent.state == .needsYou { lines.append((bird: kind(of: agent.id), text: "\(short(agent.title)) needs you")) }
-            for agent in live where agent.state == .finished || (agent.state == .resting && (before[agent.id]?.state == .working || before[agent.id]?.state == .thinking)) {
-                let gained = agent.eggs - (before[agent.id]?.eggs ?? agent.eggs)
-                lines.append((bird: kind(of: agent.id), text: gained > 0 ? "\(short(agent.title)) finished \(gained == 1 ? "1 task" : "\(gained) tasks")" : "\(short(agent.title)) is done"))
-            }
-            for agent in live where agent.state == .working || agent.state == .thinking { lines.append((bird: kind(of: agent.id), text: "\(short(agent.title)) is still working")) }
-            if !lines.isEmpty {
-                awayCard = Card(kind: .away, agentId: "", bird: nil, title: "While you were away", lines: Array(lines.prefix(3)), button: "Got it", until: nil)
-                doneCard = nil
-            }
-        }
+    private func loadDone() {
+        guard let data = defaults.data(forKey: "doneLog"), let stored = try? JSONDecoder().decode([DoneItem].self, from: data) else { return }
+        doneLog = stored.filter { Calendar.current.isDateInToday($0.at) }
     }
 
-    /// The one card to show now, if any.
-    private func currentCard() -> Card? {
-        if let needy = live.first(where: { $0.state == .needsYou && !handled.contains($0.id) }) {
-            let line = needy.step.isEmpty || needy.step == "Needs your OK" ? "It is waiting for your OK" : needy.step
-            return Card(kind: .needs, agentId: needy.id, bird: kind(of: needy.id), title: "\(short(needy.title)) needs your OK",
-                        lines: [(bird: nil, text: line)], button: "Go to its chat", until: nil)
-        }
-        if let away = awayCard { return away }
-        if let done = doneCard {
-            if let until = done.until, until > Date() { return done }
-            doneCard = nil
-        }
-        return nil
+    private func saveDone() {
+        doneLog = doneLog.filter { Calendar.current.isDateInToday($0.at) }.suffix(200).map { $0 }
+        if let data = try? JSONEncoder().encode(doneLog) { defaults.set(data, forKey: "doneLog") }
     }
 
-    private func pressed(_ card: Card) {
-        switch card.kind {
-        case .away:
-            awayCard = nil
-        case .needs:
-            handled.insert(card.agentId)
-            openChat(card.agentId)
-        case .done:
-            doneCard = nil
-            openChat(card.agentId)
-        }
-        refreshBird()
-    }
+    /// The rare bird hatches from your 100th finished task.
+    private var phoenixUnlocked: Bool { defaults.integer(forKey: "eggsEver") >= 100 }
 
     /// Takes you to an agent's chat: brings Claude to the front, or opens the chat's page when Claude isn't running.
     /// Perch still only looks: this opens a window, it sends nothing to the agent.
@@ -444,85 +412,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let url = URL(string: "https://claude.ai" + path) { NSWorkspace.shared.open(url) }
     }
 
-    // ---- What the bird does ----
-    private func refreshBird() {
-        let card = currentCard()
-        guard let agent = focus else {
-            overlay.view.show = BirdShow(kind: "chicken", mood: card?.kind == .needs ? .needsYou : .asleep, name: "", sign: "No chats yet", eggs: 0, helpers: 0, card: card)
-            refreshFlock()
-            statusItem.button?.title = ""
-            return
-        }
-        let now = Date()
-        // Agents seen on screen or reporting say when they started; the ones read from this Mac's files don't.
-        let knowsStart = !agents.contains { $0.id == agent.id }
-        if agent.id != focusId {
-            focusId = agent.id
-            lastState = agent.state
-            lastEggs = agent.eggs
-            lastStep = agent.step
-            stepAt = now
-            turnedAt = now
-            busyFrom = knowsStart ? agent.lastActive : now
-        }
-        let wasBusy = lastState == .working || lastState == .thinking
-        let isBusy = agent.state == .working || agent.state == .thinking
-        if isBusy && !wasBusy { onItUntil = now.addingTimeInterval(2.5); busyFrom = knowsStart ? agent.lastActive : now }
-        if agent.eggs > lastEggs { eggUntil = now.addingTimeInterval(4) }
-        if agent.step != lastStep { lastStep = agent.step; stepAt = now }
-        lastState = agent.state
-        lastEggs = agent.eggs
+    // ---- What's on the screen ----
+    /// The chat you're in: the one open in the AI app in front, when Perch can see it.
+    private var youAgent: Agent? {
+        guard watchScreen, open.contains(where: { $0.isFront && $0.key == frontKey }) else { return nil }
+        return live.first { $0.id == frontKey }
+    }
 
-        var show = BirdShow(kind: kind(of: agent.id), mood: .asleep, name: short(agent.title, 28), sign: "", eggs: agent.eggs, helpers: agent.helpers, card: card)
+    private func stageBird(_ agent: Agent) -> StageBird {
+        let now = Date()
+        let minutes = Int(now.timeIntervalSince(agent.lastActive) / 60)
+        var mood: Mood
+        var line: String
         switch agent.state {
         case .needsYou:
-            show.mood = .needsYou
-        case .working, .thinking:
-            // The sign takes turns between the most telling things it knows: the task the chat is on, what its
-            // helpers are doing, its latest step, and how long it has been. The bird keeps small habits meanwhile.
-            let waited = now.timeIntervalSince(busyFrom)
-            let minutes = Int(waited / 60)
-            var says: [String] = []
-            if !agent.task.isEmpty { says.append(agent.task) }
-            if let job = agent.jobs.first { says.append(agent.jobs.count > 1 ? "Helpers: \(job) +\(agent.jobs.count - 1)" : "Helper: \(job)") }
-            if !agent.step.isEmpty && agent.step != agent.task && !agent.step.hasPrefix("Sent a helper") { says.append(agent.step) }
-            if minutes >= 1 { says.append("\(minutes) \(minutes == 1 ? "minute" : "minutes") so far") }
-            if says.isEmpty { says.append(agent.state == .thinking ? "Thinking" : "Working") }
-            let turn = Int(waited / 6)
-            show.sign = short(says[turn % says.count], 30)
-            let habits: [Mood] = agent.state == .working ? [.working, .working, .peck, .working, .hum] : [.thinking, .peck, .thinking, .stretch]
-            show.mood = habits[Int(waited / 9) % habits.count]
+            mood = .needsYou; line = "Needs your OK · tap me"
+        case .working:
+            let habits: [Mood] = [.working, .working, .peck, .working, .hum]
+            mood = habits[Int(now.timeIntervalSinceReferenceDate / 2.6) % habits.count]
+            let doing = !agent.task.isEmpty ? agent.task : (agent.step.isEmpty ? "Working" : agent.step)
+            line = minutes >= 1 ? "\(doing) · \(minutes) min" : doing
+        case .thinking:
+            mood = .thinking
+            line = agent.task.isEmpty ? "Thinking" : "\(agent.task) · thinking"
         case .finished:
-            show.mood = now.timeIntervalSince(agent.lastActive) < 30 ? .done : .waiting
-            show.sign = agent.eggs > 0 ? "Done · \(agent.eggs) \(agent.eggs == 1 ? "egg" : "eggs") today" : "Done. Your turn"
+            mood = now.timeIntervalSince(agent.lastActive) < 20 ? .done : .waiting
+            line = "Your turn"
         case .resting:
-            show.mood = open.contains(where: { $0.key == agent.id }) ? .idle : .asleep
-            show.sign = "Resting"
+            mood = .asleep; line = "Napping"
         }
-        if now < onItUntil { show.mood = .onIt; show.sign = "On it!" }
-        if now < eggUntil && isBusy { show.mood = .egg; show.sign = "Task done" }
-        if card != nil { show.sign = ""; show.name = "" }
-        // Other chats on the branch beside it: any that need you first, then the ones working.
-        let others = live.filter { $0.id != agent.id }
-        let needy = others.filter { $0.state == .needsYou }
-        let busyOthers = others.filter { $0.state == .working || $0.state == .thinking }
-        show.friends = (needy.map { (id: $0.id, kind: kind(of: $0.id), needs: true) } + busyOthers.map { (id: $0.id, kind: kind(of: $0.id), needs: false) }).prefix(3).map { $0 }
-        if let card = card, card.kind == .needs { show.mood = .needsYou }
-        overlay.view.show = show
+        if let started = startedAt[agent.id], now.timeIntervalSince(started) < 2.5, agent.state == .working || agent.state == .thinking { mood = .onIt; line = "On it!" }
+        let name = agent.title.hasPrefix("LF ") ? String(agent.title.dropFirst(3)) : agent.title
+        return StageBird(id: agent.id, kind: kind(of: agent.id), mood: mood, name: short(name, 18), line: line, helpers: agent.helpers,
+                         needs: agent.state == .needsYou, ask: agent.task.isEmpty ? "" : "It was working on: \(agent.task)")
+    }
 
-        statusItem.button?.image = birdImage(kind: show.kind, height: 18)
-        let needing = live.filter { $0.state == .needsYou }.count
-        let busy = live.filter { $0.state == .working || $0.state == .thinking }.count
-        statusItem.button?.title = needing > 0 ? " \(needing) need\(needing == 1 ? "s" : "") you" : (busy > 0 ? " \(busy)" : "")
-        refreshFlock()
+    private func refreshBird() {
+        let all = live
+        let now = Date()
+        let you = youAgent
+        let needy = all.filter { $0.state == .needsYou }
+        let resting = all.filter { agent in
+            guard agent.id != you?.id, agent.state != .needsYou else { return false }
+            return agent.state == .working || agent.state == .thinking || (agent.state == .finished && now.timeIntervalSince(agent.lastActive) < 20)
+        }
+        let fits = max(1, Int((stage.home.perchLength - 14) / 50))
+        stage.chatWindow = open.first(where: { $0.isFront && $0.key == frontKey })?.windowFrame
+        let working = all.contains { $0.state == .working || $0.state == .thinking }
+        stage.show(perched: resting.prefix(fits).map(stageBird), extra: max(0, resting.count - fits),
+                   you: you.flatMap { $0.state == .needsYou ? nil : stageBird($0) }, needy: needy.map(stageBird),
+                   state: HomeState(eggs: doneLog.count, working: working, needs: !needy.isEmpty, t: now.timeIntervalSinceReferenceDate * 1000))
+        statusItem.button?.image = birdImage(kind: you.map { kind(of: $0.id) } ?? "chicken", height: 18)
+        let busy = all.filter { $0.state == .working || $0.state == .thinking }.count
+        statusItem.button?.title = !needy.isEmpty ? " \(needy.count) need\(needy.count == 1 ? "s" : "") you" : (busy > 0 ? " \(busy)" : "")
     }
 
     // ---- Updates ----
-    /// Installs a newer Perch when there is one, at a quiet moment: no card on screen and the flock closed.
+    /// Installs a newer Perch when there is one, at a quiet moment: when no chat needs you.
     private func checkForUpdate(then: ((String) -> Void)? = nil) {
         updater.check(ready: { [weak self] in
             guard let self = self else { return false }
-            return self.currentCard() == nil && !self.flock.isShown
+            return !self.live.contains { $0.state == .needsYou }
         }, done: { [weak self] words in then?(words); self?.pushCenter() })
     }
 
@@ -532,13 +482,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.messageText = words
             alert.runModal()
         }
-    }
-
-    // ---- The flock: what opens when you click the bird ----
-    private func toggleFlock() {
-        if flock.isShown { flock.hide(); return }
-        refreshFlock()
-        flock.show(beside: overlay.panel.frame)
     }
 
     /// Gives a chat the name you want it to have in Perch.
@@ -560,60 +503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         given[id] = name.isEmpty ? nil : String(name.prefix(40))
         names = given
         refreshBird()
-        refreshFlock()
-    }
-
-    private func follow(_ id: String) {
-        followId = id
-        defaults.set(followId, forKey: "follow")
-        refreshBird()
-    }
-
-    /// Every chat as a row: what needs you first, then what's working, then what's done, then the quiet ones.
-    private func refreshFlock() {
-        guard flock.isShown else { return }
-        let now = Date()
-        let onBranch = focus?.id
-        let order: (AgentState) -> Int = { state in
-            switch state { case .needsYou: return 0; case .working: return 1; case .thinking: return 1; case .finished: return 2; case .resting: return 3 }
-        }
-        let all = live.sorted { (order($0.state), -$0.lastActive.timeIntervalSince1970) < (order($1.state), -$1.lastActive.timeIntervalSince1970) }
-        flock.view.rows = all.compactMap { agent -> FlockRow? in
-            let age = now.timeIntervalSince(agent.lastActive)
-            let section: String
-            switch agent.state {
-            case .needsYou: section = "Needs you"
-            case .working, .thinking: section = "Working now"
-            default: section = age < 12 * 3600 ? "Used today" : (age < 7 * 86_400 ? "Earlier this week" : "")
-            }
-            if section.isEmpty { return nil }
-            let minutes = Int(now.timeIntervalSince(agent.lastActive) / 60)
-            let mood: Mood
-            let line: String
-            switch agent.state {
-            case .needsYou:
-                mood = .needsYou; line = agent.task.isEmpty ? "Needs your OK" : "Needs your OK · \(agent.task)"
-            case .working:
-                mood = .working
-                line = (!agent.task.isEmpty ? agent.task : (agent.step.isEmpty ? "Working" : agent.step)) + (minutes >= 1 ? " · \(minutes) min" : "")
-            case .thinking:
-                mood = .thinking; line = minutes >= 1 ? "Thinking · \(minutes) min" : "Thinking"
-            case .finished:
-                mood = .done; line = "Done \(ago(agent.lastActive)). Your turn"
-            case .resting:
-                mood = .asleep; line = agent.step.isEmpty ? "Resting" : "Resting · last: \(agent.step)"
-            }
-            return FlockRow(id: agent.id, section: section, kind: kind(of: agent.id), mood: mood, name: agent.title, line: line, jobs: agent.jobs, eggs: agent.eggs, helpers: agent.helpers,
-                            needsYou: agent.state == .needsYou, working: agent.state == .working || agent.state == .thinking, onBranch: agent.id == onBranch)
-        }
-        let working = all.filter { $0.state == .working || $0.state == .thinking }.count
-        let needing = all.filter { $0.state == .needsYou }.count
-        var header = all.count == 1 ? "1 chat" : "\(all.count) chats"
-        if working > 0 { header += " · \(working) working" }
-        if needing > 0 { header += " · \(needing) need\(needing == 1 ? "s" : "") you" }
-        flock.view.header = header
-        flock.view.accessNote = accessReason()
-        flock.fit(beside: overlay.panel.frame)
+        pushCenter()
     }
 
     // ---- The Mac permission that lets Perch see which chat is open ----
@@ -672,67 +562,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
     }
 
-    // ---- The control center ----
-    private func row(for agent: Agent, where place: String, at date: Date, extra: [String: Any] = [:]) -> [String: Any] {
-        let mood: String
-        switch agent.state {
-        case .needsYou: mood = "needs"
-        case .working: mood = "working"
-        case .thinking: mood = "thinking"
-        case .finished: mood = "done"
-        case .resting: mood = "asleep"
-        }
-        let helper: [String: Any] = ["job": "A helper", "type": "helper", "plain": "Working", "detail": "", "working": true, "steps": 0]
-        var row: [String: Any] = [
-            "id": agent.id, "title": agent.title, "kind": kind(of: agent.id), "mood": mood,
-            "updated_at": stamps.string(from: date), "where": place, "open": open.contains { $0.key == agent.id },
-            "detail": ["steps": agent.step.isEmpty ? [] : [["at": stamps.string(from: date), "plain": agent.step, "detail": ""]],
-                       "helpers": Array(repeating: helper, count: min(agent.helpers, 6)), "eggs": agent.eggs],
-        ]
-        switch agent.state {
-        case .needsYou: row["post_turn_summary"] = ["needs_action": "It needs your OK"]
-        case .working, .thinking: row["task_summary"] = agent.step.isEmpty ? "Working" : agent.step
-        case .finished: row["post_turn_summary"] = ["recent_action": "Finished. Your turn"]
-        case .resting: row["post_turn_summary"] = ["recent_action": agent.step.isEmpty ? "Quiet" : "Last step: \(agent.step)"]
-        }
-        for (key, value) in extra { row[key] = value }
-        return row
+    // ---- The Perch window ----
+    private func moodName(_ state: AgentState) -> String {
+        switch state { case .needsYou: return "needs"; case .working: return "working"; case .thinking: return "thinking"; case .finished: return "done"; case .resting: return "asleep" }
     }
 
     private func pushCenter() {
         guard center.window.isVisible else { return }
-        var rows: [[String: Any]] = []
-        var covered = Set<String>()
-        var names = Set<String>()
-        for report in remote {
-            let agent = self.agent(for: report)
-            covered.insert(agent.id)
-            names.insert(agent.title.lowercased())
-            rows.append(row(for: agent, where: report.isCloud ? "Claude Code, in the cloud" : "Claude Code, on a computer", at: report.at))
+        let all = live
+        let now = Date()
+        let needy = all.filter { $0.state == .needsYou }
+        let working = all.filter { $0.state == .working || $0.state == .thinking }
+        let today = all.filter { a in !needy.contains { $0.id == a.id } && !working.contains { $0.id == a.id } && now.timeIntervalSince(a.lastActive) < 12 * 3600 }
+        let earlier = all.filter { a in !needy.contains { $0.id == a.id } && !working.contains { $0.id == a.id } && !today.contains { $0.id == a.id } && now.timeIntervalSince(a.lastActive) < 7 * 86_400 }
+        let row: (Agent) -> [String: Any] = { agent in
+            let bird = self.stageBird(agent)
+            let mine = self.doneLog.filter { $0.id == agent.id }
+            var meta: [String] = []
+            if !mine.isEmpty { meta.append(mine.count == 1 ? "1 done today" : "\(mine.count) done today") }
+            if agent.helpers > 0 { meta.append(agent.helpers == 1 ? "1 helper out" : "\(agent.helpers) helpers out") }
+            let line: String
+            switch agent.state {
+            case .needsYou: line = agent.task.isEmpty ? "Waiting for your OK" : "Waiting for your OK · \(agent.task)"
+            case .resting: line = now.timeIntervalSince(agent.lastActive) < 3600 ? "Resting · \(ago(agent.lastActive))" : "Last used \(ago(agent.lastActive))"
+            case .finished: line = "Done \(ago(agent.lastActive)). Your turn"
+            default: line = bird.line
+            }
+            return ["id": agent.id, "name": agent.title, "kind": bird.kind, "mood": self.moodName(agent.state), "line": line,
+                    "cls": agent.state == .needsYou ? "needs" : (agent.state == .working || agent.state == .thinking ? "working" : ""),
+                    "meta": meta.joined(separator: " · "),
+                    "done": mine.reversed().map { ["text": $0.text, "at": self.stamps.string(from: $0.at)] }]
         }
-        for chat in open where !covered.contains(chat.key) {
-            let agent = self.agent(for: chat)
-            covered.insert(agent.id)
-            names.insert(agent.title.lowercased())
-            rows.append(row(for: agent, where: chat.app, at: Date(), extra: ["seen": true]))
-        }
-        for agent in agents where !names.contains(agent.title.lowercased()) {
-            names.insert(agent.title.lowercased())
-            rows.append(row(for: agent, where: "Claude Code on this Mac", at: agent.lastActive))
-        }
-        for (id, chat) in seen.sorted(by: { $0.value.lastSeen > $1.value.lastSeen }) where watchScreen && !covered.contains(id) && !names.contains(chat.title.lowercased()) {
-            rows.append([
-                "id": id, "title": chat.title, "kind": kind(of: id), "mood": "asleep",
-                "updated_at": stamps.string(from: chat.lastSeen), "where": chat.app, "seen": true, "open": false,
-                "detail": ["steps": [], "helpers": [], "eggs": 0],
-                "post_turn_summary": ["recent_action": "Not on screen right now"],
-            ])
-        }
-        center.push(["agents": rows, "info": [
-            "access": watcher.isAllowed || !watchScreen, "watchScreen": watchScreen, "accessWhy": accessReason(), "place": overlay.place.rawValue, "front": seen[frontKey]?.title ?? "",
-            "report": String(seenReport().prefix(3000)), "reports": reports.status, "hasKey": !reports.key.isEmpty,
-            "size": defaults.string(forKey: "size") == "small" ? "small" : "normal",
-        ]])
+        var groups: [[String: Any]] = []
+        if !needy.isEmpty { groups.append(["title": "Needs you", "rows": needy.map(row)]) }
+        if !working.isEmpty { groups.append(["title": "Working now", "rows": working.map(row)]) }
+        if !today.isEmpty { groups.append(["title": "Used today", "rows": today.map(row)]) }
+        if !earlier.isEmpty { groups.append(["title": "Earlier this week", "rows": earlier.map(row)]) }
+        var summary: [String] = []
+        if !working.isEmpty { summary.append("\(working.count) working") }
+        if !needy.isEmpty { summary.append("\(needy.count) need\(needy.count == 1 ? "s" : "") you") }
+        summary.append("\(doneLog.count) done today")
+        let eggsEver = defaults.integer(forKey: "eggsEver")
+        center.push([
+            "summary": summary.joined(separator: " · "),
+            "groups": groups,
+            "home": stage.home.theme.key,
+            "settings": [
+                "live": reports.status, "liveOk": reports.isLive, "hasKey": !reports.key.isEmpty,
+                "mode": stage.mode.rawValue, "home": stage.home.theme.key,
+                "homes": homeThemes.map { ["key": $0.key, "name": $0.name, "note": $0.note] },
+                "follow": watchScreen, "access": watcher.isAllowed, "accessWhy": accessReason(),
+                "size": stage.unit == 2 ? "small" : "normal", "shown": !stage.hidden,
+                "version": "Perch 1.1 (build \(updater.build))", "update": updater.status,
+            ] as [String: Any],
+            "birds": ["kinds": kindOrder.map { ["key": $0, "name": allSpecies[$0]?.name ?? $0, "rare": allSpecies[$0]?.rare ?? false] },
+                      "eggsEver": eggsEver, "unlocked": phoenixUnlocked] as [String: Any],
+        ])
     }
 
     /// What Perch read from the AI app in front, as text, for checking by eye.
@@ -757,8 +642,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch message["type"] as? String {
         case "ready":
             pushCenter()
+        case "go":
+            if let id = message["id"] as? String { openChat(id) }
         case "bird":
-            guard let id = message["id"] as? String, let kind = message["kind"] as? String, allSpecies[kind] != nil else { return }
+            guard let id = message["id"] as? String, let kind = message["kind"] as? String, let picked = allSpecies[kind] else { return }
+            if picked.rare && !phoenixUnlocked { NSSound.beep(); return }
             var given = birds
             let mine = given[id] ?? "chicken"
             // Someone else has that bird: they swap, so there are still no twins.
@@ -767,22 +655,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             birds = given
             refreshBird()
             pushCenter()
-        case "place":
-            setPlace((message["place"] as? String) == "hidden" ? .hidden : .pinned)
+        case "mode":
+            if let raw = message["mode"] as? String, let mode = BirdMode(rawValue: raw) {
+                stage.mode = mode
+                defaults.set(raw, forKey: "mode")
+                pushCenter()
+            }
+        case "home":
+            if let key = message["home"] as? String {
+                stage.home.theme = homeTheme(key)
+                defaults.set(key, forKey: "home")
+                stage.apply()
+                pushCenter()
+            }
         case "size":
-            let size = (message["size"] as? String) == "small" ? "small" : "normal"
-            defaults.set(size, forKey: "size")
-            overlay.setUnit(size == "small" ? 2 : 3)
+            let small = (message["size"] as? String) == "small"
+            defaults.set(small ? "small" : "normal", forKey: "size")
+            stage.unit = small ? 2 : 3
             pushCenter()
-        case "access":
-            watcher.ask()
-        case "watchScreen":
+        case "shown":
+            let shown = message["on"] as? Bool ?? true
+            stage.hidden = !shown
+            defaults.set(shown ? "pinned" : "hidden", forKey: "place")
+            pushCenter()
+        case "follow":
             let on = message["on"] as? Bool ?? false
             defaults.set(on, forKey: "watchScreen")
             if !on { open = []; frontKey = "" } else if !watcher.isAllowed { fixAccess() }
             afterNews()
         case "fixAccess":
             fixAccess()
+        case "rename":
+            if let id = message["id"] as? String { rename(id) }
         case "key":
             reports.saveKey(message["key"] as? String ?? "")
             fetchReports()
@@ -796,6 +700,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pushCenter()
         case "forget":
             if let id = message["id"] as? String { forget(id); refreshBird(); pushCenter() }
+        case "checkUpdates":
+            checkNow()
         case "copySeen":
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(seenReport(), forType: .string)
@@ -804,73 +710,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // ---- Clicking the bird: choose which agent it shows, or open the control center ----
-    private func showBirdMenu() {
-        let menu = NSMenu()
-        let header = NSMenuItem(title: "Show on the bird", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        let auto = NSMenuItem(title: "The chat I have open", action: #selector(pickFollow(_:)), keyEquivalent: "")
-        auto.target = self
-        auto.representedObject = ""
-        auto.state = followId.isEmpty ? .on : .off
-        menu.addItem(auto)
-        for agent in live.prefix(12) {
-            let label: String
-            switch agent.state {
-            case .working, .thinking: label = "Working now"
-            case .finished: label = "Finished"
-            case .resting: label = "Quiet"
-            case .needsYou: label = "Needs you"
-            }
-            let item = NSMenuItem(title: "\(agent.title)  ·  \(label)", action: #selector(pickFollow(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = agent.id
-            item.image = birdImage(kind: kind(of: agent.id), height: 20)
-            item.state = followId == agent.id ? .on : .off
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        let open = NSMenuItem(title: "Open the control center", action: #selector(openCenter), keyEquivalent: "")
-        open.target = self
-        menu.addItem(open)
-        menu.popUp(positioning: nil, at: NSPoint(x: 16, y: BirdView.birdHeight + 14), in: overlay.view)
-    }
-
-    @objc private func pickFollow(_ sender: NSMenuItem) {
-        follow(sender.representedObject as? String ?? "")
-    }
-
     @objc private func openCenter() {
         center.show()
         pushCenter()
     }
 
-    private func setPlace(_ place: Place) {
-        overlay.place = place
-        defaults.set(place.rawValue, forKey: "place")
+    @objc private func toggleShown() {
+        stage.hidden.toggle()
+        defaults.set(stage.hidden ? "hidden" : "pinned", forKey: "place")
         pushCenter()
     }
 
     // ---- Menus: the small bird at the top of the screen, the Dock, and Cmd+Q ----
-    private func placeItems() -> [NSMenuItem] {
-        [(Place.pinned, "Show the bird"), (Place.hidden, "Hide the bird")].map { (pair: (Place, String)) -> NSMenuItem in
-            let (place, title) = pair
-            let item = NSMenuItem(title: title, action: #selector(pickPlace(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = place.rawValue
-            item.state = overlay.place == place ? .on : .off
-            return item
-        }
-    }
-
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let open = NSMenuItem(title: "Open Perch", action: #selector(openCenter), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
-        menu.addItem(.separator())
-        for item in placeItems() { menu.addItem(item) }
+        let shown = NSMenuItem(title: stage.hidden ? "Show the flock" : "Hide the flock", action: #selector(toggleShown), keyEquivalent: "")
+        shown.target = self
+        menu.addItem(shown)
         menu.addItem(.separator())
         let update = NSMenuItem(title: "Check for updates", action: #selector(checkNow), keyEquivalent: "")
         update.target = self
@@ -884,12 +743,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quit)
     }
 
-    @objc private func pickPlace(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let place = Place(rawValue: raw) else { return }
-        setPlace(place)
-    }
-
-    /// Clicking the Dock icon brings the control center back.
+    /// Clicking the Dock icon brings the Perch window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openCenter()
         return true
@@ -897,7 +751,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        for item in placeItems() { menu.addItem(item) }
+        let shown = NSMenuItem(title: stage.hidden ? "Show the flock" : "Hide the flock", action: #selector(toggleShown), keyEquivalent: "")
+        shown.target = self
+        menu.addItem(shown)
         return menu
     }
 

@@ -1,7 +1,7 @@
 name: Build Perch for Mac
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths: ['mac/**', '.github/workflows/build.yml']
   workflow_dispatch:
 permissions:
@@ -22,6 +22,8 @@ jobs:
           name: Perch
           path: mac/build/Perch.zip
       - name: Put it on the downloads page
+        # Only main publishes; dev builds just check that everything compiles.
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v1.1.${{ github.run_number }}" mac/build/Perch.zip --title "Perch 1.1 (build ${{ github.run_number }})" --notes "Perch updates itself from here. The first time, download Perch.zip, open it, and drag Perch to Applications."

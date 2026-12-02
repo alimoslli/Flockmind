@@ -1,0 +1,436 @@
+"use strict";
+var PerchBirds = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+  var birds_exports = {};
+  __export(birds_exports, {
+    KINDS: () => KINDS,
+    SPECIES: () => SPECIES,
+    SVG_H: () => SVG_H,
+    SVG_W: () => SVG_W,
+    birdSvg: () => birdSvg
+  });
+  const K = "#2a2433";
+  const SPECIES = {
+    chicken: {
+      name: "Chicken",
+      call: "BAWK!",
+      eyes: [[5, 5], [9, 5]],
+      beak: { x: 7, y: 7, w: 2, h: 2 },
+      lid: "w",
+      wing: "s",
+      wingY: 11,
+      legY: 18,
+      pal: { k: K, w: "#fbf6ea", s: "#ddd3bf", r: "#e0473a", o: "#f29a2e" },
+      grid: ["................", "....rr.rr.rr....", ".....rrrrrr.....", "....kkkkkkkk....", "...kwwwwwwwwk...", "...kwwwwwwwwk...", "...kwwwwwwwwk...", "...kwwwoowwwk...", "...kwwwoowwwk...", "..kkwwwrrwwwkk..", ".kwwwwwwwwwwwwk.", "kswwwwwwwwwwwwsk", "kswwwwwwwwwwwwsk", "kswwwwwwwwwwwwsk", "kswwwwwwwwwwwwsk", ".kswwwwwwwwwwsk.", "..kkwwwwwwwwkk..", "....kkkkkkkk....", "....oo....oo....", "...ooo....ooo..."]
+    },
+    duck: {
+      name: "Duck",
+      call: "QUACK!",
+      eyes: [[5, 6], [9, 6]],
+      beak: { x: 5, y: 8, w: 6, h: 2 },
+      lid: "w",
+      wing: "s",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, w: "#fdfbf5", s: "#dcd6c8", o: "#f7a43a", d: "#dd8419" },
+      grid: ["................", ".......kk.......", "......kwwk......", ".....kkwwkk.....", "....kwwwwwwk....", "...kwwwwwwwwk...", "...kwwwwwwwwk...", "...kwwwwwwwwk...", "...kwoooooowk...", "...kkddddddkk...", "..kkwwwwwwwwkk..", ".kswwwwwwwwwwsk.", "kswwwwwwwwwwwwsk", "kswwwwwwwwwwwwsk", "kswwwwwwwwwwwwsk", ".kswwwwwwwwwwsk.", "..kkwwwwwwwwkk..", "....kkkkkkkk....", "...ooo....ooo...", "..oooo....oooo.."]
+    },
+    owl: {
+      name: "Owl",
+      call: "HOO!",
+      eyes: [[4, 6], [10, 6]],
+      eyeArea: [-1, 0, 4, 3],
+      beak: { x: 7, y: 7, w: 2, h: 2 },
+      lid: "c",
+      wing: "d",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, b: "#8f6d4b", d: "#6b4f35", c: "#ecdcbc", y: "#f7c843", o: "#e2a23a" },
+      grid: ["................", "................", ".kk..........kk.", ".kdk........kdk.", "kkddkkkkkkkkddkk", "kbcccccbbcccccbk", "kbcyyyybbyyyycbk", "kbcyyyyooyyyycbk", "kbcyyyyooyyyycbk", "kbcccccbbcccccbk", "kbbbccccccccbbbk", "kdbccdccccdccbdk", "kdbccccccccccbdk", "kdbcdccccccdcbdk", "kdbccccddccccbdk", ".kbbccccccccbbk.", "..kkbbbbbbbbkk..", "....kkkkkkkk....", "....oo....oo....", "...ooo....ooo..."]
+    },
+    pigeon: {
+      name: "Pigeon",
+      call: "COO!",
+      eyes: [[5, 6], [9, 6]],
+      eyeCol: "#f08a3c",
+      pupil: true,
+      beak: { x: 7, y: 8, w: 2, h: 2 },
+      lid: "g",
+      wing: "d",
+      wingY: 13,
+      legY: 18,
+      pal: { k: K, g: "#9aa4b2", l: "#c9d0da", n: "#55b094", p: "#8d6bb5", d: "#6f7884", e: "#3b3f45", c: "#f6f3ec", f: "#e98a9c" },
+      grid: ["................", "................", "................", ".....kkkkkk.....", "....kggggggk....", "...kggggggggk...", "...kggggggggk...", "...kggggggggk...", "...kgggccgggk...", "...kgggeegggk...", "...knnpnnpnnk...", "..kkpnnpnnpnkk..", ".kdlllllllllldk.", "kddllllllllllddk", "kddllllllllllddk", "kddllllllllllddk", ".kdlllllllllldk.", "..kkkkkkkkkkkk..", "....ff....ff....", "...fff....fff..."]
+    },
+    flamingo: {
+      name: "Flamingo",
+      call: "HONK!",
+      eyes: [[5, 3], [9, 3]],
+      beak: { x: 7, y: 5, w: 2, h: 3 },
+      lid: "p",
+      wing: "d",
+      wingY: 13,
+      legY: 17,
+      pal: { k: K, p: "#f6a3c0", d: "#e57fa3", w: "#fde9ef", b: "#2b2622", q: "#e0759a" },
+      grid: ["................", "......kkkk......", ".....kppppk.....", "....kppppppk....", "....kppppppk....", "....kppwwppk....", ".....kpwwpk.....", "......kbbk......", "......kppk......", "......kppk......", "....kkkppkkk....", "..kkppppppppkk..", ".kppppppppppppk.", "kdppppppppppppdk", "kdppppppppppppdk", ".kdppppppppppdk.", "..kkkkkkkkkkkk..", ".....q....q.....", ".....q....q.....", "....qq....qq...."]
+    },
+    penguin: {
+      name: "Penguin",
+      call: "SQUAWK!",
+      eyes: [[5, 7], [9, 7]],
+      beak: { x: 7, y: 9, w: 2, h: 2 },
+      lid: "w",
+      wing: "n",
+      wingY: 12,
+      legY: 18,
+      pal: { n: "#2c3346", w: "#fbfaf6", o: "#f29a2e" },
+      grid: ["................", "................", "................", "................", ".....nnnnnn.....", "....nnnnnnnn....", "...nnwwwwwwnn...", "...nwwwwwwwwn...", "...nwwwwwwwwn...", "...nwwwoowwwn...", "..nnwwwoowwwnn..", ".nnwwwwwwwwwwnn.", "nnnwwwwwwwwwwnnn", "nnnwwwwwwwwwwnnn", "nnnwwwwwwwwwwnnn", "nnnwwwwwwwwwwnnn", ".nnwwwwwwwwwwnn.", "..nnnwwwwwwnnn..", "....oo....oo....", "...ooo....ooo..."]
+    },
+    parrot: {
+      name: "Parrot",
+      call: "HELLO!",
+      eyes: [[5, 6], [9, 6]],
+      beak: { x: 7, y: 8, w: 2, h: 2 },
+      lid: "y",
+      wing: "b",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, g: "#4fb85f", y: "#f9de5b", r: "#e0473a", b: "#3d7fd9", e: "#4a4f58" },
+      grid: ["................", "................", "................", ".....kkkkkk.....", "....krrrrrrk....", "...kyyyggyyyk...", "...kyyyggyyyk...", "...kyyyggyyyk...", "...kgggeegggk...", "...kgggeegggk...", "..kkggggggggkk..", ".kggggggggggggk.", "kbbggggggggggbbk", "kbbggggggggggbbk", "kbbggggggggggbbk", ".kbggggggggggbk.", "..kkggggggggkk..", "....kkkkkkkk....", "....ee....ee....", "...eee....eee..."]
+    },
+    robin: {
+      name: "Robin",
+      call: "TWEET!",
+      eyes: [[5, 7], [9, 7]],
+      beak: { x: 7, y: 9, w: 2, h: 2 },
+      lid: "o",
+      wing: "b",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, b: "#7d6247", o: "#ef7a3c", w: "#f6efe2", e: "#3b3f45" },
+      grid: ["................", "................", "................", "................", ".....kkkkkk.....", "....kbbbbbbk....", "...kbbbbbbbbk...", "...kboooooobk...", "...kboooooobk...", "...kbooeeoobk...", "..kkbooeeoobkk..", ".kbboooooooobbk.", "kbbboooooooobbbk", "kbbbwoooooowbbbk", "kbbbwwwwwwwwbbbk", ".kbbwwwwwwwwbbk.", "..kkwwwwwwwwkk..", "....kkkkkkkk....", "....ee....ee....", "...eee....eee..."]
+    },
+    canary: {
+      name: "Canary",
+      call: "CHEEP!",
+      eyes: [[5, 7], [9, 7]],
+      beak: { x: 7, y: 9, w: 2, h: 2 },
+      lid: "y",
+      wing: "d",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, y: "#ffd93b", d: "#e9b21e", l: "#fff0a8", o: "#f28a2e", e: "#c97b4a" },
+      grid: ["................", "................", "................", ".......yy.......", ".....kkyykk.....", "....kyyyyyyk....", "...kyyyyyyyyk...", "...kyyyyyyyyk...", "...kyyyyyyyyk...", "...kyyyooyyyk...", "..kkyyyooyyykk..", ".kdyyyyyyyyyydk.", "kddyyyyyyyyyyddk", "kddyylllllllyddk", "kddyylllllllyddk", ".kdyylllllllydk.", "..kkyyyyyyyykk..", "....kkkkkkkk....", "....ee....ee....", "...eee....eee..."]
+    },
+    crow: {
+      name: "Crow",
+      call: "CAW!",
+      eyes: [[5, 6], [9, 6]],
+      eyeCol: "#f2f2f2",
+      pupil: true,
+      beak: { x: 7, y: 8, w: 2, h: 3 },
+      lid: "n",
+      wing: "d",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, n: "#3b4160", d: "#2a2f47", p: "#5b5f8a", g: "#8a8f9c", e: "#55596a" },
+      grid: ["................", "................", "................", ".....kkkkkk.....", "....knnnnnnk....", "...knnnnnnnnk...", "...knnnnnnnnk...", "...knnnnnnnnk...", "...knnnggnnnk...", "...knnnggnnnk...", "..kknnnggnnnkk..", ".kdnnnnnnnnnndk.", "kddnnpnnnnpnnddk", "kddnnnnnnnnnnddk", "kddnnnpnnpnnnddk", ".kdnnnnnnnnnndk.", "..kknnnnnnnnkk..", "....kkkkkkkk....", "....ee....ee....", "...eee....eee..."]
+    },
+    bluejay: {
+      name: "Blue jay",
+      call: "JAY!",
+      eyes: [[5, 6], [9, 6]],
+      beak: { x: 7, y: 8, w: 2, h: 2 },
+      lid: "w",
+      wing: "d",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, b: "#4a86d8", d: "#2f5fae", w: "#f4f6fa", n: "#1f2638", g: "#5a6070", e: "#55596a" },
+      grid: ["................", ".......kk.......", "......kbbk......", ".....kkbbkk.....", "....kbbbbbbk....", "...kbbbbbbbbk...", "...kbwwbbwwbk...", "...kwwwwwwwwk...", "...kwwwggwwwk...", "...knwwggwwnk...", "..kknnnnnnnnkk..", ".kdbwwwwwwwwbdk.", "kddbwwwwwwwwbddk", "kdwbwwwwwwwwbwdk", "kddbwwwwwwwwbddk", ".kdbwwwwwwwwbdk.", "..kkwwwwwwwwkk..", "....kkkkkkkk....", "....ee....ee....", "...eee....eee..."]
+    },
+    cardinal: {
+      name: "Cardinal",
+      call: "CHIP!",
+      eyes: [[5, 6], [9, 6]],
+      beak: { x: 7, y: 8, w: 2, h: 2 },
+      lid: "r",
+      wing: "d",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, r: "#d8322f", d: "#a82421", m: "#2a1a1e", o: "#f08a2a", e: "#8a5a4a" },
+      grid: ["................", ".......kk.......", "......krrk......", ".....kkrrkk.....", "....krrrrrrk....", "...krrrrrrrrk...", "...krrrrrrrrk...", "...krrmmmmrrk...", "...krmmoommrk...", "...krrmoomrrk...", "..kkrrrrrrrrkk..", ".kdrrrrrrrrrrdk.", "kddrrrrrrrrrrddk", "kddrrrrrrrrrrddk", "kddrrrrrrrrrrddk", ".kdrrrrrrrrrrdk.", "..kkrrrrrrrrkk..", "....kkkkkkkk....", "....ee....ee....", "...eee....eee..."]
+    },
+    toucan: {
+      name: "Toucan",
+      call: "CROAK!",
+      eyes: [[5, 6], [9, 6]],
+      beak: { x: 5, y: 8, w: 6, h: 3 },
+      lid: "w",
+      wing: "n",
+      wingY: 12,
+      legY: 18,
+      pal: { n: "#23252e", w: "#fbf7ea", o: "#f59a23", y: "#ffd23f", r: "#e0473a", b: "#4aa3df" },
+      grid: ["................", "................", "................", ".....nnnnnn.....", "....nnnnnnnn....", "...nnnnnnnnnn...", "...nwwwwwwwwn...", "...nwwwwwwwwn...", "...nwyyyyyywn...", "...nwoooooown...", "..nnwwoooorwnn..", ".nnnwwwoowwwnnn.", "nnnnnwwwwwwnnnnn", "nnnnnnnnnnnnnnnn", "nnnnnnnnnnnnnnnn", ".nnnnnnnnnnnnnn.", "..nnnnnnnnnnnn..", "....nnnnnnnn....", "....bb....bb....", "...bbb....bbb..."]
+    },
+    peacock: {
+      name: "Peacock",
+      call: "AAH-OW!",
+      eyes: [[5, 5], [9, 5]],
+      beak: { x: 7, y: 7, w: 2, h: 2 },
+      lid: "t",
+      wing: "g",
+      wingY: 11,
+      legY: 18,
+      pal: { k: K, t: "#1e9aae", d: "#147486", g: "#3fbf6f", y: "#f6d743", b: "#2f55c9", o: "#e9b23a", e: "#6b7280" },
+      grid: [".....y.yy.y.....", ".....t.tt.t.....", ".....kkkkkk.....", "....kttttttk....", "...kttttttttk...", "...kttttttttk...", "...kttttttttk...", "...ktttootttk...", "...ktttootttk...", "..kkttttttttkk..", ".kgttttttttttgk.", "kggttttttttttggk", "kgbttttttttttbgk", "kggttttttttttggk", "kgyttttttttttygk", ".kgttttttttttgk.", "..kkttttttttkk..", "....kkkkkkkk....", "....ee....ee....", "...eee....eee..."]
+    },
+    kiwi: {
+      name: "Kiwi",
+      call: "KEE-WEE!",
+      eyes: [[5, 7], [9, 7]],
+      beak: { x: 7, y: 9, w: 2, h: 6 },
+      lid: "b",
+      wing: "d",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, b: "#8a6a4a", d: "#6e5238", l: "#a8875f", o: "#e8d2a6", e: "#9a7b5a" },
+      grid: ["................", "................", "................", "................", ".....kkkkkk.....", "...kkbbbbbbkk...", "..kbbbbbbbbbbk..", ".kbbbbbbbbbbbbk.", ".kbblbbbbbblbbk.", "kbbbbbboobbbbbbk", "kbblbbboobbblbbk", "kbbbbbboobbbbbbk", "kdbbbbboobbbbbdk", "kdblbbboobbblbdk", ".kbbbbboobbbbbk.", ".kbbbbbbbbbbbbk.", "..kkbbbbbbbbkk..", "....kkkkkkkk....", "....ee....ee....", "...eee....eee..."]
+    },
+    turkey: {
+      name: "Turkey",
+      call: "GOBBLE!",
+      eyes: [[5, 6], [9, 6]],
+      beak: { x: 7, y: 8, w: 2, h: 2 },
+      lid: "h",
+      wing: "d",
+      wingY: 12,
+      legY: 18,
+      pal: { k: K, b: "#7a5236", d: "#5c3c26", f: "#c9773a", y: "#f1c14e", r: "#d8362f", o: "#f2b233", h: "#c9a79c", e: "#b98a4e" },
+      grid: ["..yy.yy..yy.yy..", ".yffyffyyffyffy.", "yffffffffffffffy", "yffffkkkkkkffffy", "yfffkhhhhhhkfffy", "yffkhhhhhhhhkffy", "yffkhhhhhhhhkffy", "yffkhhhhhhhhkffy", ".yfkhhhoohhhkfy.", ".yfkhhhoorhhkfy.", "..kkbbbbbrbbkk..", ".kdbbbbbbbbbbdk.", "kddbbbbbbbbbbddk", "kddbbbbbbbbbbddk", "kddbbbbbbbbbbddk", ".kdbbbbbbbbbbdk.", "..kkbbbbbbbbkk..", "....kkkkkkkk....", "....ee....ee....", "...eee....eee..."]
+    },
+    hen: {
+      name: "Hen",
+      call: "CLUCK!",
+      eyes: [[5, 5], [9, 5]],
+      beak: { x: 7, y: 7, w: 2, h: 2 },
+      lid: "b",
+      wing: "s",
+      wingY: 11,
+      legY: 18,
+      pal: { k: K, b: "#c58a52", s: "#a36d3c", l: "#e0b07a", r: "#e0473a", o: "#f29a2e" },
+      grid: ["................", ".....rr..rr.....", "......rrrr......", "....kkkkkkkk....", "...kbbbbbbbbk...", "...kbbbbbbbbk...", "...kbbbbbbbbk...", "...kbbboobbbk...", "...kbbboobbbk...", "..kkbbbrrbbbkk..", ".kbblbbbbbblbbk.", "ksbbbblbblbbbbsk", "ksblbbbbbbbblbsk", "ksbbbblbblbbbbsk", "ksbbbbbbbbbbbbsk", ".ksbbbbbbbbbbsk.", "..kkbbbbbbbbkk..", "....kkkkkkkk....", "....oo....oo....", "...ooo....ooo..."]
+    },
+    rooster: {
+      name: "Rooster",
+      call: "COCK-A-DOODLE-DOO!",
+      eyes: [[5, 5], [9, 5]],
+      beak: { x: 7, y: 7, w: 2, h: 2 },
+      lid: "g",
+      wing: "d",
+      wingY: 11,
+      legY: 18,
+      pal: { k: K, r: "#e0473a", g: "#e8b04a", b: "#b5522c", d: "#8a3a20", t: "#1f6b5a", o: "#f29a2e" },
+      grid: ["....rr.rr.rr....", "....rrrrrrrr....", ".....rrrrrr.....", "....kkkkkkkk....", "...kggggggggk...", "...kggggggggk...", "...kggggggggk...", "...kgggoogggk...", "...kggroorggk...", ".tkkggrrrrggkkt.", "ttkbbbbbbbbbbktt", "tkdbbbbbbbbbbdkt", "tkdbbbbbbbbbbdkt", ".kdbbbbbbbbbbdk.", ".kdbbbbbbbbbbdk.", "..kdbbbbbbbbdk..", "...kkbbbbbbkk...", "....kkkkkkkk....", "....oo....oo....", "...ooo....ooo..."]
+    },
+    goose: {
+      name: "Goose",
+      call: "HONK HONK!",
+      eyes: [[5, 3], [9, 3]],
+      beak: { x: 7, y: 5, w: 2, h: 2 },
+      lid: "w",
+      wing: "s",
+      wingY: 13,
+      legY: 17,
+      pal: { k: K, w: "#f7f5ee", s: "#cfc9bb", o: "#f08a2a", e: "#f08a2a" },
+      grid: ["................", "......kkkk......", ".....kwwwwk.....", "....kwwwwwwk....", "....kwwwwwwk....", "....kwwoowwk....", ".....kwoowk.....", "......kwwk......", "......kwwk......", "......kwwk......", "....kkkwwkkk....", "..kkwwwwwwwwkk..", ".kwwwwwwwwwwwwk.", "kswwwwwwwwwwwwsk", "kswwwwwwwwwwwwsk", ".kswwwwwwwwwwsk.", "..kkkkkkkkkkkk..", ".....e....e.....", ".....e....e.....", "....ee....ee...."]
+    }
+  };
+  const FARM = ["chicken", "duck", "hen", "rooster", "goose", "turkey"];
+  // The Phoenix: the rarest bird. It hatches from your 100th finished task.
+  SPECIES.phoenix = {
+    name: "Phoenix",
+    call: "KRAAAW!",
+    rare: true,
+    eyes: [[5, 5], [9, 5]],
+    beak: { x: 7, y: 7, w: 2, h: 2 },
+    lid: "f",
+    wing: "r",
+    wingY: 11,
+    legY: 18,
+    eyeCol: "#2a1424",
+    pal: { k: "#2a1424", f: "#ffc93c", h: "#fff3b0", o: "#ff9a2e", r: "#ff5236", m: "#c2337a", c: "#b8761a" },
+    grid: [".r...o.oo.o...r.", "..r.oo.rr.oo.r..", ".....kkkkkk.....", "....kffffffk....", "...kfhffffffk...", "...kffffffffk...", "...kffffffffk...", "...kfffccfffk...", "...kfffccfffk...", "..kkoffffffokk..", ".krooffffffoork.", "krrooffffffoorrk", "krmooffhhffoomrk", "krrooffffffoorrk", "kmrooffffffoormk", ".kmrooffffoormk.", "..kkmrrffrrmkk..", "....kkkkkkkk....", "....cc....cc....", "...ccc....ccc..."]
+  };
+  const KINDS = [...FARM, ...Object.keys(SPECIES).filter((k) => !FARM.includes(k))];
+  const SVG_W = 68;
+  const SVG_H = 30;
+  const OX = 5;
+  const OY = 8;
+  const EYE = "#1d1b22";
+  const GREY = "#7d8797";
+  const r = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+  const fade = (values, dur) => `<animate attributeName="opacity" values="${values}" dur="${dur}" repeatCount="indefinite" calcMode="discrete"/>`;
+  const move = (values, dur) => `<animateTransform attributeName="transform" type="translate" values="${values}" dur="${dur}" repeatCount="indefinite" calcMode="discrete"/>`;
+  const glyph = (rows, x, y, c) => rows.map((row, j) => [...row].map((ch, i) => ch === "#" ? r(x + i, y + j, 1, 1, c) : "").join("")).join("");
+  // Each sprite is drawn at twice its grid: Scale2x rounds the stair-step edges, then a light rim on top edges and a
+  // soft shade on bottom edges give the feathers more detail. Faces and moods still use the 16 x 20 grid.
+  const tone = (hex, amt) => {
+    const n = parseInt(hex.slice(1), 16);
+    const ch = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(amt >= 0 ? v + (255 - v) * amt : v * (1 + amt)));
+    return "#" + ch.map(v => v.toString(16).padStart(2, "0")).join("");
+  };
+  const fine = new Map();
+  function fineGrid(S) {
+    if (fine.has(S)) return fine.get(S);
+    const at = (x, y) => (S.grid[y] ?? "")[x] ?? ".";
+    const out = [];
+    for (let y = 0; y < 20; y++) {
+      const top = [], bottom = [];
+      for (let x = 0; x < 16; x++) {
+        const P = at(x, y), A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1);
+        top.push(C === A && C !== D && A !== B ? A : P, A === B && A !== C && B !== D ? B : P);
+        bottom.push(D === C && D !== B && C !== A ? C : P, B === D && B !== A && D !== C ? D : P);
+      }
+      out.push(top, bottom);
+    }
+    // Colors: outline stays; a fill pixel just under the outline is lit, one just above it is shaded.
+    const colors = out.map((row, y) => row.map((ch, x) => {
+      if (ch === ".") return null;
+      const base = S.pal[ch] ?? EYE;
+      if (ch === "k") return base;
+      const up = (out[y - 1] ?? [])[x], down = (out[y + 1] ?? [])[x];
+      if (up === "k" || up === "." || up === undefined) return tone(base, 0.28);
+      if (down === "k" || down === "." || down === undefined) return tone(base, -0.14);
+      return base;
+    }));
+    fine.set(S, colors);
+    return colors;
+  }
+  function cells(S, from, to, keep) {
+    const g = fineGrid(S);
+    let out = "";
+    for (let y = from * 2; y < to * 2; y++) {
+      const row = g[y];
+      let x = 0;
+      while (x < 32) {
+        const c = row[x];
+        if (!c || !keep(x >> 1, y >> 1)) { x++; continue; }
+        let w = 1;
+        while (x + w < 32 && row[x + w] === c && keep((x + w) >> 1, y >> 1)) w++;
+        out += r(x / 2, y / 2, w / 2, 0.5, c);
+        x += w;
+      }
+    }
+    return out;
+  }
+  function eyes(S, look, hi) {
+    return S.eyes.map(([ex = 0, ey = 0], i) => {
+      const [ax = 0, ay = 0, aw = 2, ah = 2] = S.eyeArea ?? [0, 0, 2, 2];
+      if (look === "open") {
+        const dot = S.pupil ? r(ex + (i === 0 ? 1 : 0), ey + 1, 1, 1, EYE) : r(ex + (hi === 1 ? 1 : 0), ey + (hi === 2 ? 1 : 0), 1, 1, "#ffffff");
+        return r(ex, ey, 2, 2, S.eyeCol ?? EYE) + dot;
+      }
+      return r(ex + ax, ey + ay, aw, ah, S.pal[S.lid] ?? "#ffffff") + r(ex + ax, look === "happy" ? ey : ey + 1, aw, 1, EYE);
+    }).join("");
+  }
+  const EGG = [".kkk.", "kwwwk", "kwwwk", "kwwsk", "kwssk", ".kkk."];
+  const EGG_PAL = { k: K, w: "#fbf1dc", s: "#e2d3b1" };
+  const sprite = (rows, pal, x, y) => rows.map((row, j) => [...row].map((ch, i) => ch === "." ? "" : r(x + i, y + j, 1, 1, pal[ch] ?? EYE)).join("")).join("");
+  // Eggs at twice the grid too: a lit cap, a shaded side.
+  const EGG2 = ["...kkkk...", "..kwhwwk..", ".kwhhwwwk.", ".kwhwwwwk.", "kwwwwwwwwk", "kwwwwwwwsk", "kwwwwwwwsk", "kwwwwwwssk", "kwwwwwsssk", ".kwwwssssk", "..kkkkkkk."];
+  const EGG2_PAL = { k: K, w: "#fbf1dc", h: "#ffffff", s: "#e2d3b1" };
+  const fineEgg = (x, y) => EGG2.map((row, j) => [...row].map((ch, i) => ch === "." ? "" : r(x + i / 2, y + j / 2, 0.5, 0.5, EGG2_PAL[ch])).join("")).join("");
+  function birdSvg(kind, mood, eggs, helpers = 0, bare = false) {
+    const S = SPECIES[kind] ?? SPECIES.chicken;
+    const happy = mood === "egg" || mood === "done" || mood === "onit" || mood === "hum" || mood === "stretch";
+    const sleepy = mood === "asleep" || mood === "wait";
+    const hi = mood === "working" || mood === "peck" ? 2 : mood === "thinking" ? 1 : 0;
+    const tuck = mood === "wait";
+    const tap = mood === "waiting" || mood === "pace";
+    let legs = cells(S, S.legY, 20, (x) => !(tuck || tap) || x < 8);
+    if (tuck) legs += r(9, S.legY - 1, 2, 1, S.pal[(S.grid[19] ?? "").replace(/\./g, "")[0] ?? "k"] ?? EYE);
+    if (tap) legs += `<g>${cells(S, S.legY, 20, (x) => x >= 8)}${move("0 0;0 -1;0 0;0 0", mood === "pace" ? "0.4s" : "0.8s")}</g>`;
+    let body = cells(S, 0, S.legY, () => true);
+    if (happy) body += eyes(S, "happy", hi);
+    else if (sleepy) body += eyes(S, "closed", hi) + (mood === "wait" ? `<g opacity="0">${eyes(S, "open", 0)}${fade("0;0;0;0;0;0;1;0", "4s")}</g>` : "");
+    else body += eyes(S, "open", hi) + `<g opacity="0">${eyes(S, "closed", hi)}${fade("0;0;0;0;0;0;0;0;0;0;0;1", "3.6s")}</g>`;
+    if (mood === "egg" || mood === "done" || mood === "failed") body += S.eyes.map(([ex = 0, ey = 0], i) => r(ex + (i === 0 ? 0 : 1), ey + 2 + (S.eyeArea ? 1 : 0), 1, 1, "#ff8f8f")).join("");
+    if (mood === "needs" || mood === "done") {
+      const b = S.beak;
+      const last = b.y + b.h - 1;
+      const lower = S.pal[(S.grid[last] ?? "")[b.x] ?? "k"] ?? EYE;
+      body += `<g>${r(b.x, last, b.w, 1, "#6b1f2a")}${r(b.x, last + 1, b.w, 1, lower)}${fade("1;1;0;0", "0.6s")}</g>`;
+    }
+    if (mood === "needs" || mood === "onit") {
+      const c = S.pal[S.wing] ?? GREY;
+      const wy = S.wingY;
+      const wing = (pts, tips) => pts.map(([x = 0, y = 0]) => r(x, wy + y, 1, 1, c) + r(15 - x, wy + y, 1, 1, c)).join("") + tips.map(([x = 0, y = 0]) => r(x, wy + y, 1, 1, K) + r(15 - x, wy + y, 1, 1, K)).join("");
+      body += `<g>${wing([[-1, 0], [-2, -1], [-2, 0], [-3, -2], [-3, -1]], [[-4, -2], [-3, -3]])}${fade("1;0", "0.3s")}</g>`;
+      body += `<g opacity="0">${wing([[-1, 0], [-2, 0], [-3, 1], [-2, 1]], [[-4, 1]])}${fade("0;1", "0.3s")}</g>`;
+    }
+    if (mood === "stretch") {
+      const c = S.pal[S.wing] ?? GREY;
+      const wy = S.wingY;
+      const out = [[-1, 0], [-2, -1], [-2, 0], [-3, -1], [-3, -2]].map(([x = 0, y = 0]) => r(x, wy + y, 1, 1, c) + r(15 - x, wy + y, 1, 1, c)).join("") + r(-4, wy - 2, 1, 1, K) + r(19, wy - 2, 1, 1, K);
+      body += `<g opacity="0">${out}${fade("0;1;1;0", "2s")}</g>`;
+    }
+    const bob = mood === "peck" ? move("0 0;0 2;0 0;0 2;0 0;0 0;0 0;0 0", "1.6s") : mood === "pace" ? move("0 0;0 1", "0.4s") : mood === "catch" ? move("0 0;0 0;0 0;0 0;0 0;0 0;0 1;0 0", "1.4s") : mood === "working" ? move("0 0;0 1;0 0;0 0", "0.6s") : mood === "thinking" ? move("0 0;0 0;0 1;0 1", "1.6s") : mood === "asleep" ? move("0 0;0 1", "2.4s") : mood === "egg" ? move("0 1;0 0;0 0;0 0;0 0;0 0", "1.8s") : "";
+    const walk = eggs > 0 ? "0 0;1 0;2 0;3 0;4 0;3 0;2 0;1 0" : "0 0;3 0;6 0;9 0;12 0;15 0;18 0;21 0;24 0;27 0;24 0;21 0;18 0;15 0;12 0;9 0;6 0;3 0";
+    const hop = mood === "pace" ? move(walk, eggs > 0 ? "2.4s" : "5.4s") : mood === "stretch" ? move("0 0;0 -1;0 -1;0 0", "2s") : mood === "hum" ? move("0 0;1 0;0 0;-1 0", "1.2s") : mood === "needs" ? move("0 0;0 -1", "0.3s") : mood === "onit" ? move("0 0;0 -2;0 0;0 0", "0.5s") : mood === "done" ? move("0 0;0 -1;0 0;0 0", "0.6s") : mood === "failed" ? move("0 0;-1 0;0 0;1 0", "0.4s") : mood === "wait" ? move("0 0;0 0;1 0;1 0", "2.4s") : "";
+    let fx = "";
+    if (mood === "working") {
+      fx += r(OX + 2, 21, 12, 6, "#8b93a1") + r(OX + 3, 22, 10, 4, "#d5dae2") + r(OX + 7, 23, 2, 2, "#f2b630") + `<g>${r(OX + 7, 23, 2, 2, "#ffffff")}${fade("0;1", "0.9s")}</g>` + r(OX + 1, 27, 14, 1, "#6d7584");
+      fx += `<g>${r(OX, 20, 1, 1, "#f2b630")}${fade("1;0", "0.5s")}</g><g opacity="0">${r(OX + 15, 20, 1, 1, "#f2b630")}${fade("0;1", "0.5s")}</g>`;
+    }
+    if (mood === "thinking") fx += [0, 1, 2].map((i) => `<g opacity="0">${r(18 + i * 3, 5 - i, 2, 2, GREY)}${fade(["0;1;1;1", "0;0;1;1", "0;0;0;1"][i] ?? "0;1", "1.6s")}</g>`).join("");
+    if (mood === "needs") fx += `<g>${r(22, 0, 2, 5, "#e8922a")}${r(22, 6, 2, 2, "#e8922a")}${fade("1;1;1;0", "0.8s")}</g>`;
+    if (mood === "wait") fx += `<g>${r(OX + 13, OY + 3, 1, 2, "#4f9fe0")}${move("0 0;0 1;0 2;0 3;0 4;0 5", "1.5s")}</g>`;
+    if (mood === "asleep") fx += `<g>${glyph(["###", ".#.", "###"], 19, 4, GREY)}${move("0 0;1 -1;2 -2;2 -2", "2.4s")}${fade("1;1;1;0", "2.4s")}</g>`;
+    if (mood === "done") fx += `<g>${glyph(["..#", "..#", "###", "###"], 21, 4, "#e8922a")}${move("0 0;0 -1;0 -2;0 -3", "1.2s")}${fade("1;1;1;0", "1.2s")}</g>`;
+    if (mood === "hum") {
+      fx += `<g>${glyph(["..#", "..#", "###", "###"], 21, 5, "#e8922a")}${move("0 0;0 -1;0 -2;0 -3", "1.2s")}${fade("1;1;1;0", "1.2s")}</g>`;
+      fx += `<g opacity="0">${glyph([".##", ".#.", "##.", "##."], 1, 6, "#d96a8c")}${move("0 0;0 -1;0 -2;0 -3", "1.2s")}${fade("0;0;1;1", "1.2s")}</g>`;
+    }
+    if (mood === "peck") fx += `<g>${r(OX + 4, 27, 1, 1, "#b98a4e")}${r(OX + 10, 27, 1, 1, "#b98a4e")}${fade("1;1;1;0", "1.6s")}</g>` + r(OX + 7, 27, 1, 1, "#b98a4e");
+    if (mood === "catch") fx += `<g>${r(OX + 7, OY - 2, 2, 2, "#e8922a")}${move("0 0;0 -2;0 -4;0 -5;0 -4;0 -2;0 0;0 0", "1.4s")}</g>`;
+    if (mood === "failed") fx += glyph(["..#..", ".###.", "#####"], 0, 25, "#6b4a2b") + r(2, 26, 1, 1, "#8d6a45");
+    const kids = Math.min(Math.max(helpers, 0), 2);
+    for (let i = 0; i < kids; i++) {
+      const small = cells(S, 0, 20, () => true) + eyes(S, "open", 0);
+      fx += `<g>${move(i === 0 ? "0 0;0 -1;0 0;0 0" : "0 0;0 0;0 -1;0 0", "0.8s")}<g transform="translate(${23 + i * 9} 18) scale(0.5)">${small}</g></g>`;
+    }
+    const n = Math.min(Math.max(eggs, 0), 4);
+    const eggX = kids > 0 ? 24 + kids * 9 : 27;
+    for (let i = 0; i < n; i++) {
+      const x = eggX + i * 6;
+      const whole = fineEgg(x, 22);
+      if (mood === "done") fx += `<g>${whole}${move(i % 2 === 0 ? "0 0;0 -1;0 0;0 0" : "0 0;0 0;0 -1;0 0", "0.6s")}</g>`;
+      else if (mood === "egg" && i === n - 1) fx += `<g>${whole}${move("0 -2;0 0;0 0;0 0;0 0;0 0", "1.8s")}</g>`;
+      else fx += whole;
+    }
+    if (S.rare) {
+      // Sparkles twinkle round it, and its crest flickers like a flame.
+      const spark = (x, y, dur, at) => `<g opacity="0">${r(x, y - 0.5, 0.5, 1.5, "#fff3b0")}${r(x - 0.5, y, 1.5, 0.5, "#fff3b0")}${r(x, y, 0.5, 0.5, "#ffffff")}<animate attributeName="opacity" values="${at}" dur="${dur}" repeatCount="indefinite" calcMode="discrete"/></g>`;
+      fx += spark(4.5, 10, "1.6s", "0;1;1;0;0;0;0;0") + spark(21.5, 12.5, "1.9s", "0;0;0;1;1;0;0;0") + spark(5, 23, "2.2s", "0;0;0;0;0;1;1;0") + spark(21.5, 24.5, "1.7s", "1;0;0;0;0;0;1;0") + spark(13, 4.5, "2.4s", "0;0;1;0;0;0;0;1");
+      body += `<g>${r(6, 0, 1, 1, "#fff3b0")}${r(9, 1, 1, 1, "#fff3b0")}${fade("1;0;1;1;0;1", "0.9s")}</g>`;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SVG_W} ${SVG_H}" shape-rendering="crispEdges">` + (bare ? "" : `<rect width="${SVG_W}" height="${SVG_H}" rx="3" fill="#cfe6f5"/>${r(0, 28, SVG_W, 1, "#6b4f33")}`) + `<g>${hop}<g transform="translate(${OX} ${OY})">${legs}<g>${bob}${body}</g></g></g>${fx}</svg>`;
+  }
+  return __toCommonJS(birds_exports);
+})();

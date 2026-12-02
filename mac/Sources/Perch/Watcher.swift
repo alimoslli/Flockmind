@@ -40,6 +40,8 @@ struct FrontChat {
     var tookMs = 0
     /// Whether this app is the one in front.
     var isFront = false
+    /// The app's window, in screen points (bottom-left origin), so a bird can sit by its chat box.
+    var windowFrame: CGRect?
     /// The other chats named in the app's side list: their name and their own key.
     var listed: [(title: String, key: String)] = []
 }
@@ -125,6 +127,13 @@ final class FrontWatcher {
         guard let found = windowValue else { return chat }
         let window = found as! AXUIElement
         chat.windowTitle = text(window, kAXTitleAttribute as String)
+        // Where the window is. The Mac's accessibility reports it from the top-left of the main screen.
+        var at = CGPoint.zero, extent = CGSize.zero
+        if let value = attribute(window, kAXPositionAttribute as String) { AXValueGetValue(value as! AXValue, .cgPoint, &at) }
+        if let value = attribute(window, kAXSizeAttribute as String) { AXValueGetValue(value as! AXValue, .cgSize, &extent) }
+        if extent.width > 200, let primary = NSScreen.screens.first {
+            chat.windowFrame = CGRect(x: at.x, y: primary.frame.height - at.y - extent.height, width: extent.width, height: extent.height)
+        }
 
         let pid = app.processIdentifier
         let reports = isClaude(name: name, bundleId: bundleId)
