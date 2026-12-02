@@ -3,13 +3,13 @@
 /* Layout: one calm list of your chats, grouped by what needs you; details one click deeper; settings beside it. */
 :root {
   --bg: #f4f6f9; --card: #ffffff; --ink: #1a2230; --soft: #566273; --faint: #8792a2; --rule: #e1e6ec;
-  --ok: #2f8a5b; --need: #d97a1c; --accent: #c8651b; --sky-a: #cfe3f3; --sky-b: #eef5fb;
+  --ok: #2f8a5b; --work: #2f6fb0; --need: #d97a1c; --accent: #c8651b; --sky-a: #cfe3f3; --sky-b: #eef5fb;
   --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #11161e; --card: #18202a; --ink: #e8edf3; --soft: #a7b2c0; --faint: #7d8898; --rule: #28323e;
-  --ok: #5cc28c; --need: #f2a64a; --accent: #f0904a; --sky-a: #1d2c3d; --sky-b: #16212e; color-scheme: dark } }
-:root[data-theme="dark"] { --bg: #11161e; --card: #18202a; --ink: #e8edf3; --soft: #a7b2c0; --faint: #7d8898; --rule: #28323e; --ok: #5cc28c; --need: #f2a64a; --accent: #f0904a; --sky-a: #1d2c3d; --sky-b: #16212e; color-scheme: dark }
+  --ok: #5cc28c; --work: #79b0ea; --need: #f2a64a; --accent: #f0904a; --sky-a: #1d2c3d; --sky-b: #16212e; color-scheme: dark } }
+:root[data-theme="dark"] { --bg: #11161e; --card: #18202a; --ink: #e8edf3; --soft: #a7b2c0; --faint: #7d8898; --rule: #28323e; --ok: #5cc28c; --work: #79b0ea; --need: #f2a64a; --accent: #f0904a; --sky-a: #1d2c3d; --sky-b: #16212e; color-scheme: dark }
 html, body { height: 100%; }
 body { background: var(--bg); color: var(--ink); font: 14px/1.45 var(--body); margin: 0; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; }
@@ -56,7 +56,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
 .who b { font-size: 14.5px; font-weight: 600; }
 .who .line { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who .line.needs { color: var(--need); font-weight: 600; }
-.who .line.working { color: var(--ok); }
+.who .line.working { color: var(--work); }
 .who .meta { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .acts { display: flex; gap: 6px; }
 .acts button { border: 1px solid var(--rule); background: var(--card); padding: 6px 11px; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
@@ -270,15 +270,15 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
           }
         },
         sign(ctx, x, y, w, h, who, what, c) {
-          // A riveted mission-control screen: steel frame, dark glass, glowing green words, a blinking cursor.
+          // A riveted mission panel in the rocket's colours: steel frame, a red stripe, a deep navy screen, white words.
           ctx.fillStyle = INK; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
-          ctx.fillStyle = '#9aa4b4'; ctx.fillRect(x, y, w, h); ctx.fillStyle = '#c8d0dc'; ctx.fillRect(x, y, w, 3);
-          for (const [rx, ry] of [[6, 6], [w - 10, 6], [6, h - 10], [w - 10, h - 10]]) { ctx.fillStyle = '#6c7586'; ctx.fillRect(x + rx, y + ry, 4, 4); }
-          ctx.fillStyle = '#0d1a14'; ctx.fillRect(x + 14, y + 10, w - 28, h - 20);
-          ctx.fillStyle = 'rgba(92,242,166,.08)'; for (let k = 0; k < h - 20; k += 3) ctx.fillRect(x + 14, y + 10 + k, w - 28, 1);
-          tag(ctx, x + 22, y + 16, '> ' + who, '#16301f', '#5cf2a6', '#5cf2a6', true);
-          words(ctx, x + 22, y + 40, w - 44, what, '#5cf2a6', true);
-          if (Math.floor(performance.now() / 500) % 2) { ctx.fillStyle = '#5cf2a6'; ctx.fillRect(x + w - 30, y + h - 22, 7, 3); }
+          ctx.fillStyle = '#c8d0dc'; ctx.fillRect(x, y, w, h); ctx.fillStyle = '#eef1f5'; ctx.fillRect(x, y, w, 3);
+          ctx.fillStyle = '#e85a4f'; ctx.fillRect(x, y + h - 6, w, 4);
+          for (const [rx, ry] of [[6, 6], [w - 10, 6], [6, h - 14], [w - 10, h - 14]]) { ctx.fillStyle = '#8590a4'; ctx.fillRect(x + rx, y + ry, 4, 4); }
+          ctx.fillStyle = '#1c2840'; ctx.fillRect(x + 14, y + 10, w - 28, h - 24);
+          tag(ctx, x + 22, y + 16, who, '#e85a4f', '#fff', INK);
+          words(ctx, x + 22, y + 40, w - 44, what, '#f2f4f7');
+          if (Math.floor(performance.now() / 500) % 2) { ctx.fillStyle = '#ffcf3f'; ctx.fillRect(x + w - 30, y + h - 26, 7, 3); }
         },
         rope: '#6c7586',
       },
@@ -382,7 +382,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
           ctx.strokeStyle = '#9fe3f7'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
           ctx.fillStyle = '#9fe3f7'; for (const [cx, cy] of [[x, y], [x + w - 8, y], [x, y + h - 8], [x + w - 8, y + h - 8]]) ctx.fillRect(cx, cy, 8, 8);
           const scan = (performance.now() / 30) % h; ctx.fillStyle = 'rgba(159,227,247,.14)'; ctx.fillRect(x, y + scan, w, 6);
-          tag(ctx, x + 14, y + 12, who, 'rgba(159,216,239,.25)', '#dff6ff', '#9fe3f7');
+          tag(ctx, x + 14, y + 12, who, '#9fe3f7', '#0f2238', '#e8fbff');
           words(ctx, x + 14, y + 36, w - 28, what, '#e8f9ff', false, true);
           ctx.restore();
         },
