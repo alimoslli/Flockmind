@@ -28,7 +28,7 @@ Perch keeps itself up to date. The version is in the menu under the little bird 
 | App | What to do | What you'll see |
 | --- | --- | --- |
 | **Claude Code** on your Mac | Nothing. Chats show up by themselves. For tasks, helpers and "needs you", tap **Add the plug-in** in Perch (it copies one Terminal line). | Every chat, its steps, eggs for finished to-dos, a bird that flies over when it asks you something |
-| **Codex** (app, terminal or editor) | Tap **Connect**. Then in Codex type `/hooks` and trust Perch once. | Every chat, its steps, an egg per finished turn, a bird when it needs your OK |
+| **Codex** (app, terminal or editor) | Tap **Connect**, then trust Perch once in Codex (it asks you to review every new hook). In Codex in Terminal that's `/hooks`. | Every chat, its steps, an egg per finished turn, a bird when it needs your OK |
 | **Cursor** | Tap **Connect**, then start a new chat in Cursor. | Every chat, its steps and an egg per finished turn |
 | **Claude Code in the cloud** (claude.ai/code) | Optional, about 5 minutes. See [Cloud chats](#cloud-chats). | The same as on your Mac |
 

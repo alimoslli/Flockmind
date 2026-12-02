@@ -199,10 +199,15 @@ final class FrontWatcher {
         // The chat's name: the side list's entry for this page, else the page's own name, else the window's.
         let appWords = Set([appName.lowercased(), "claude", "chatgpt", "codex", "cursor", "new chat", "new session", ""])
         var title = ""
-        if !chat.pagePath.isEmpty, let match = chat.links.first(where: { $0.path == chat.pagePath && !$0.title.isEmpty }) { title = match.title }
-        if title.isEmpty { title = cleaned(chat.pageTitle) }
+        // Pages carry hidden helper links ("Skip to content") that point at the page itself: never a chat's name.
+        let helper: (String) -> Bool = { name in
+            let n = name.lowercased()
+            return n.hasPrefix("skip to") || n.hasPrefix("skip navigation") || n.hasPrefix("jump to") || n == "main content" || n == "home" || n == "back"
+        }
+        if !chat.pagePath.isEmpty, let match = chat.links.first(where: { $0.path == chat.pagePath && !$0.title.isEmpty && !helper($0.title) }) { title = match.title }
+        if title.isEmpty || helper(title) { title = cleaned(chat.pageTitle) }
         if appWords.contains(title.lowercased()) { title = cleaned(chat.windowTitle) }
-        if appWords.contains(title.lowercased()) { title = "" }
+        if appWords.contains(title.lowercased()) || helper(title) { title = "" }
         chat.title = title
         let ownPath = chat.pagePath.split(separator: "/").count >= 2 ? chat.pagePath : ""
         chat.key = title.isEmpty && ownPath.isEmpty ? "" : "front:\(appName):\(ownPath.isEmpty ? title : ownPath)"
@@ -215,7 +220,7 @@ final class FrontWatcher {
             guard parts.count >= 2, let last = parts.last, last.count >= 16, last.contains(where: { $0.isNumber }) else { continue }
             if !kind.isEmpty && String(parts[0]) != kind { continue }
             let key = "front:\(appName):\(link.path)"
-            if key != chat.key && known.insert(key).inserted { chat.listed.append((title: link.title, key: key)) }
+            if key != chat.key && !helper(link.title) && known.insert(key).inserted { chat.listed.append((title: link.title, key: key)) }
         }
     }
 

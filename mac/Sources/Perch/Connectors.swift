@@ -40,7 +40,7 @@ enum Connectors {
         }
         if exists(".codex") {
             out.append(codexOn
-                ? ["key": "codex", "name": "Codex", "status": "connected", "note": "Approve Perch once in Codex: type /hooks and trust it."]
+                ? ["key": "codex", "name": "Codex", "status": "connected", "note": "Codex asks you to trust a new hook once. Until you do, Codex stays quiet here."]
                 : ["key": "codex", "name": "Codex", "status": "off", "note": "The app, the terminal and the editor extension.", "action": "Connect"])
         } else {
             out.append(["key": "codex", "name": "Codex", "status": "missing", "note": "Open Codex once, then come back."])
@@ -74,7 +74,7 @@ enum Connectors {
                 }
                 root["hooks"] = hooks
             }
-            return ok ? "Connected. Codex asks you to approve a new hook once: type /hooks in Codex and trust Perch." : "Perch couldn't change ~/.codex/hooks.json. Is it valid JSON?"
+            return ok ? "Connected. Codex wants you to trust a new hook once. If the Codex app doesn't ask you, open Terminal, run: npx @openai/codex  then type /hooks and trust the Perch lines. The app and Terminal share that choice." : "Perch couldn't change ~/.codex/hooks.json. Is it valid JSON?"
         case "cursor":
             // Only hooks that can't change what the agent does. Never the "before" ones, which can block or approve.
             let events = ["beforeSubmitPrompt", "postToolUse", "afterShellExecution", "afterFileEdit", "afterMCPExecution", "subagentStop", "stop"]

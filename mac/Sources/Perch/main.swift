@@ -268,6 +268,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let stored = defaults.dictionary(forKey: "seenChats") as? [String: [String: Any]] else { return }
         for (id, raw) in stored {
             guard let title = raw["title"] as? String, let app = raw["app"] as? String, let at = raw["lastSeen"] as? Double else { continue }
+            // Names read by mistake from a page's hidden "Skip to content" link are dropped.
+            if title.lowercased().hasPrefix("skip to") { continue }
             seen[id] = SeenChat(title: title, app: app, lastSeen: Date(timeIntervalSince1970: at))
         }
     }
@@ -439,7 +441,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         markSeen(id)
         // An agent on this Mac (Codex, Cursor, …): bring its own app or terminal forward.
         if seen[id] == nil, let report = remote.first(where: { "report:\($0.id)" == id }), !report.isCloud {
-            let names = [report.host, report.app].compactMap { $0 }.filter { !$0.isEmpty && $0 != "Claude Code" }
+            // The Codex app lives inside the ChatGPT app on some Macs.
+            let names = ([report.host, report.app].compactMap { $0 } + (report.app == "Codex" ? ["ChatGPT"] : [])).filter { !$0.isEmpty && $0 != "Claude Code" }
             for name in names {
                 if let running = NSWorkspace.shared.runningApplications.first(where: { $0.activationPolicy == .regular && ($0.localizedName ?? "") == name }) {
                     running.activate(options: [.activateAllWindows])
