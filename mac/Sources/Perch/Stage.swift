@@ -859,7 +859,9 @@ final class Stage {
         home.frame = NSRect(origin: .zero, size: size)
         home.window?.invalidateCursorRects(for: home)
         homePanel.orderFrontRegardless()
-        for f in flyers.values { f.panel.orderFrontRegardless() }
+        // A bird whose card is open goes on top, so another bird's placard never covers the card.
+        for (id, f) in flyers where !asking.contains(id) { f.panel.orderFrontRegardless() }
+        for (id, f) in flyers where asking.contains(id) { f.panel.orderFrontRegardless() }
     }
 
     /// Hands the stage what to show now.
@@ -948,7 +950,7 @@ final class Stage {
             guard let self = self, let f = self.flyers[id] else { return }
             // A bird that needs you, or one that's done and has its outcome to tell you: a tap opens its bubble.
             if f.view.bird.needs || !f.view.bird.ask.isEmpty {
-                if self.asking.contains(id) { self.asking.remove(id) } else { self.asking.insert(id) }
+                if self.asking.contains(id) { self.asking.remove(id) } else { self.asking.insert(id); f.panel.orderFrontRegardless() }
                 f.view.asking = self.asking.contains(id)
             }
         }
@@ -964,7 +966,10 @@ final class Stage {
         let start = homeDoorOnScreen()
         flyers[bird.id] = (panel, view, start)
         place(id)
-        if !hidden { panel.orderFrontRegardless() }
+        if !hidden {
+            panel.orderFrontRegardless()
+            for (other, f) in flyers where asking.contains(other) { f.panel.orderFrontRegardless() }
+        }
     }
 
     /// The home's door, on the screen.
@@ -1015,7 +1020,7 @@ final class Stage {
     }
 
     // ---- A finished task: the bird flies down to the nest, lays its egg, and flies back ----
-    private struct Trip { var id: String; var panel: NSPanel; var view: TripView; var from: CGPoint; var start: Date; var laid = false; var wasFlyer: Bool; var eggs = 1 }
+    private struct Trip { var id: String; var panel: NSPanel; var view: TripView; var from: CGPoint; var start: Date; var laid = false; var wasFlyer: Bool; var eggs = 1; var lane = 0 }
     private var trips: [Trip] = []
 
     func layEgg(from id: String, kind: String) {
@@ -1034,7 +1039,11 @@ final class Stage {
         if wasFlyer { flyers[id]?.panel.alphaValue = 0 } else { home.away.insert(id) }
         home.eggsInFlight += 1
         home.eggsLanding += 1
-        trips.append(Trip(id: id, panel: panel, view: view, from: from, start: Date(), wasFlyer: wasFlyer))
+        // Birds that finish together each get their own spot by the nest, never one on top of another.
+        let used = Set(trips.map { $0.lane })
+        var lane = 0
+        while used.contains(lane) { lane += 1 }
+        trips.append(Trip(id: id, panel: panel, view: view, from: from, start: Date(), wasFlyer: wasFlyer, lane: lane))
         panel.orderFrontRegardless()
         home.needsDisplay = true
     }
@@ -1050,7 +1059,9 @@ final class Stage {
                 let e = CGFloat(k < 0.5 ? 2 * k * k : 1 - pow(-2 * k + 2, 2) / 2)
                 return CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e + CGFloat(sin(Double(e) * .pi)) * 40)
             }
-            let above = CGPoint(x: nest.x, y: nest.y + 16)
+            // The first bird hovers over the nest; the next ones beside it, toward the perch and a little higher.
+            let toward: CGFloat = side == .left ? 1 : -1
+            let above = CGPoint(x: nest.x + toward * CGFloat(trip.lane) * 30, y: nest.y + 16 + CGFloat(trip.lane) * 6)
             if t < going {
                 p = arc(trip.from, above, t / going)
                 trip.view.flip = above.x < trip.from.x
