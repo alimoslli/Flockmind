@@ -72,3 +72,8 @@ version of itself (from this page), plus your own relay if you set up cloud chat
 
 Install the plug-in from a terminal: `claude plugin marketplace add alimoslli/Perch` then
 `claude plugin install perch@perch`.
+
+## Shortcuts
+
+- **Option+M**: Murmuration. The whole flock comes out and follows your pointer; Option+M again sends them home.
+- **Option+Space is taken** (the owner's LifeFlow skyling uses it). Perch never claims it.
