@@ -515,6 +515,10 @@ private final class PartyView: NSView {
             ctx.setStrokeColor(hexColor("#ffd23f").cgColor); ctx.setLineWidth(2)
             ctx.addArc(center: CGPoint(x: djX - 34, y: djY + 2), radius: 8, startAngle: CGFloat(t * 12), endAngle: CGFloat(t * 12 + 1.2), clockwise: false); ctx.strokePath()
             for k in 0..<5 { ctx.setFillColor(colors[(k + max(0, danceBeat)) % colors.count].cgColor); ctx.fill(CGRect(x: djX - 6 + CGFloat(k) * 12, y: djY - 2, width: 8, height: 8)) }
+            // The old Boombox home, on the floor beside the booth, thumping along.
+            ctx.setShouldAntialias(false)
+            drawBoombox(ctx, x: djX + 80, y: djY + 30 - 66, pulse: pulse, on: dancing, t: t * 1000)
+            ctx.setShouldAntialias(true)
             ctx.setAlpha(1)
         }
         // The neon sign, flickering on.

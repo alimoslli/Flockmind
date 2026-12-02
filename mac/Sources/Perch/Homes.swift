@@ -633,7 +633,7 @@ func drawSign(_ g: CGContext, theme: HomeTheme, x: CGFloat, y: CGFloat, w: CGFlo
         for (cx, cy) in [(x, y), (x + w - 8, y), (x, y + h - 8), (x + w - 8, y + h - 8)] { box(g, "#9fe3f7", cx, cy, 8, 8) }
         let scan = CGFloat(t / 30).truncatingRemainder(dividingBy: max(1, h))
         boxA(g, rgba(159, 227, 247, 0.14), x, y + scan, w, min(6, h - scan))
-        signTag(g, x + 14, y + 12, who, bg: rgba(159, 216, 239, 0.25), fg: color("#dff6ff"), line: color("#9fe3f7"), mono: false)
+        signTag(g, x + 14, y + 12, who, bg: color("#9fe3f7"), fg: color("#0f2238"), line: color("#e8fbff"), mono: false)
         signWords(g, x + 14, y + 36, lines, theme: theme, color: color("#e8f9ff"), glow: true)
     case "balloon":
         // A cloth banner: cream canvas, a stitched edge, striped swallowtail ends.
@@ -648,7 +648,7 @@ func drawSign(_ g: CGContext, theme: HomeTheme, x: CGFloat, y: CGFloat, w: CGFlo
         box(g, "#ffd23f", x, y, w, 5); box(g, "#ff7a59", x, y + h - 5, w, 5)
         var k: CGFloat = 6
         while k < w - 6 { box(g, "#d8c49a", x + k, y + 9, 4, 1.5); box(g, "#d8c49a", x + k, y + h - 11, 4, 1.5); k += 8 }
-        signTag(g, x + 14, y + 16, who, bg: tint, fg: white, line: inkC, mono: false)
+        signTag(g, x + 14, y + 16, who, bg: tint, fg: readable(on: tint), line: inkC, mono: false)
         signWords(g, x + 14, y + 40, lines, theme: theme, color: inkC)
     case "windmill":
         // A painted blue-and-white tile board.
@@ -658,14 +658,14 @@ func drawSign(_ g: CGContext, theme: HomeTheme, x: CGFloat, y: CGFloat, w: CGFlo
             box(g, "#2f5f9a", cx + (dx > 0 ? 0 : -3), cy + (dy > 0 ? 0 : -10), 3, 10)
             box(g, "#2f5f9a", cx + dx * 5 - 1.5, cy + dy * 5 - 1.5, 3, 3)
         }
-        signTag(g, x + 16, y + 14, who, bg: tint, fg: white, line: inkC, mono: false)
+        signTag(g, x + 16, y + 14, who, bg: tint, fg: readable(on: tint), line: inkC, mono: false)
         signWords(g, x + 16, y + 38, lines, theme: theme, color: color("#1f3557"))
     case "treehouse":
         // A bark board framed by crossed twigs, with leaves at the corners.
         box(g, ink, x - 3, y - 3, w + 6, h + 6); box(g, "#8a5a30", x, y, w, h); box(g, "#f3e6c8", x + 7, y + 7, w - 14, h - 14)
         box(g, "#6d4a2a", x - 8, y + 2, 20, 4); box(g, "#6d4a2a", x + w - 12, y + h - 6, 20, 4); box(g, "#6d4a2a", x + w - 12, y + 2, 20, 4); box(g, "#6d4a2a", x - 8, y + h - 6, 20, 4)
         for (lx, ly) in [(x - 6, y - 6), (x + w - 2, y - 6), (x - 6, y + h - 2), (x + w - 2, y + h - 2)] { box(g, "#5e9e52", lx, ly, 8, 8); box(g, "#9bd47f", lx + 2, ly + 2, 3, 3) }
-        signTag(g, x + 16, y + 15, who, bg: tint, fg: white, line: inkC, mono: false)
+        signTag(g, x + 16, y + 15, who, bg: tint, fg: readable(on: tint), line: inkC, mono: false)
         signWords(g, x + 16, y + 39, lines, theme: theme, color: color("#2a1a10"))
     default:
         // Honey: a carved wooden plank, with a drip of honey at one corner.
@@ -674,9 +674,52 @@ func drawSign(_ g: CGContext, theme: HomeTheme, x: CGFloat, y: CGFloat, w: CGFlo
         while k < h { box(g, Int(k) % 16 != 0 ? "#bd8646" : "#d39c5a", x, y + k, w, min(4, h - k)); k += 8 }
         box(g, "#e2b273", x, y, w, 3); box(g, "#9c6a34", x, y + h - 4, w, 4)
         box(g, "#ffb92e", x + w - 30, y + h, 10, 6); box(g, "#ffb92e", x + w - 27, y + h + 6, 5, 6); box(g, "#ffd66b", x + w - 29, y + h, 3, 4)
-        signTag(g, x + 12, y + 10, who, bg: tint, fg: white, line: inkC, mono: false)
+        signTag(g, x + 12, y + 10, who, bg: tint, fg: readable(on: tint), line: inkC, mono: false)
         signWords(g, x + 12, y + 34, lines, theme: theme, color: color("#2a1a10"))
     }
+}
+
+/// The retired Boombox home, now at the Flock Party beside the DJ: speakers thump with `pulse` (1 on the beat), its
+/// tape spins and notes float off while `on`. 48 x 70 points from its top-left.
+func drawBoombox(_ ctx: CGContext, x: CGFloat, y: CGFloat, pulse: CGFloat, on: Bool, t: Double) {
+    let s = Squares(ctx: ctx, ox: x, oy: y - 4), tt = CGFloat(t), beat = on ? pulse : 0
+    s.px(19, 3, ink, 0.5, 8); s.px(18.75, 2.5, "#c8d0dc", 1, 1)
+    s.px(5, 7, ink, 14, 1.5); s.px(5, 7, ink, 1.5, 5); s.px(17.5, 7, ink, 1.5, 5); s.px(5.5, 7.5, "#3d3352", 13, 0.5)
+    s.px(0.5, 12, ink, 23, 22); s.px(1, 12.5, "#3a3550", 22, 21); s.px(1, 12.5, "#57506f", 22, 0.75); s.px(1, 32.5, "#2a2638", 22, 1)
+    for sx: CGFloat in [5.5, 18.5] {
+        disc(s, sx, 22, 3.5 + beat * 0.5, "#15111f", "#6c7586")
+        disc(s, sx, 22, 1.2 + beat * 0.3, "#9aa4b4", "#15111f")
+    }
+    s.px(9, 18, ink, 6, 7); s.px(9.5, 18.5, "#d8d2c2", 5, 6); s.px(9.5, 18.5, "#ffb92e", 5, 1.25)
+    for rx: CGFloat in [10.75, 13.25] {
+        let a = on ? tt / 120 : 0
+        s.px(rx - 0.75, 21, ink, 1.5, 1.5); s.px(rx - 0.25 + cos(a) * 0.5, 21.25 + sin(a) * 0.5, "#ffffff", 0.5, 0.5)
+    }
+    s.px(10, 23.5, "#8a7f6a", 4, 0.5)
+    s.px(8, 13.5, ink, 8, 3.5); s.px(8.5, 14, "#0d1a14", 7, 2.5)
+    for k in 0..<6 {
+        let hgt = on ? 0.5 + abs(sin(tt / 180 + CGFloat(k) * 1.3)) * 2 : 0.5
+        s.px(8.75 + CGFloat(k) * 1.15, 16.5 - hgt, "#5cf2a6", 0.75, hgt)
+    }
+    s.px(6, 27.5, ink, 12, 2.5); s.px(6.5, 28, "#ffd23f", 11, 1.5); letters(s, "MY FLOCK", 6.5, 28.2, 11, ink, dot: 0.25)
+    for k in 0..<4 { s.px(7.5 + CGFloat(k) * 2.5, 10.5, k == 1 && on ? "#ff5252" : "#9aa4b4", 1.5, 1.5) }
+    s.px(2, 34, ink, 3, 1.5); s.px(19, 34, ink, 3, 1.5)
+    if on {
+        for k in 0..<2 {
+            let p = frac(tt / 1400 + CGFloat(k) / 2)
+            s.pa(22 + p * 2 + CGFloat(k) * 0.5, 14 - p * 10, rgba(255, 210, 63, 1 - p), 1, 1.5)
+            s.pa(22.5 + p * 2 + CGFloat(k) * 0.5, 12.5 - p * 10, rgba(255, 210, 63, 1 - p), 1, 0.5)
+        }
+    }
+}
+
+/// White letters on a dark tag, dark letters on a light one (a pale bird's tag would hide white words).
+func readable(on c: NSColor) -> NSColor {
+    guard let rgb = c.usingColorSpace(.sRGB) else { return .white }
+    func lin(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+    let l = 0.2126 * lin(rgb.redComponent) + 0.7152 * lin(rgb.greenComponent) + 0.0722 * lin(rgb.blueComponent)
+    // White wins when it gives at least the contrast the dark ink would.
+    return (1.05) / (l + 0.05) >= (l + 0.05) / 0.0617 ? .white : hexColor("#2a2433")
 }
 
 /// Where the words start inside a sign, from its left edge, in sign units (and the same on the right).
