@@ -29,7 +29,23 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .note p { margin: 0; color: var(--soft); }
 .note b { color: var(--ink); }
 .main { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
-.main.with-settings { grid-template-columns: minmax(0, 1fr) minmax(320px, 360px); }
+.main > [data-pane] { overflow: auto; min-height: 0; }
+/* The three places, at the top: Flock, Play, Settings. */
+.tabs { display: inline-flex; background: var(--bg); border: 1px solid var(--rule); border-radius: 12px; padding: 3px; gap: 2px; }
+.tabs button { border: 0; background: transparent; color: var(--soft); padding: 7px 14px; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 13px; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+.pane { padding: 18px; display: grid; gap: 16px; align-content: start; max-width: 980px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.group-card { background: var(--card); border: 1px solid var(--rule); border-radius: 14px; padding: 4px 16px 8px; }
+.group-card h3 { margin: 12px 0 2px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.play { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.game { background: var(--card); border: 1px solid var(--rule); border-radius: 14px; padding: 14px 16px; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 14px; align-items: start; }
+.game svg.bird { width: 48px; height: 62px; grid-row: span 3; }
+.game h4 { margin: 2px 0 0; font-size: 15px; }
+.game p { margin: 0; color: var(--soft); font-size: 13px; }
+.game .how { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 8px; padding: 4px 9px; }
+kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 6px; padding: 2px 6px; }
 .list { overflow: auto; padding: 6px 12px 24px; display: grid; gap: 2px; align-content: start; }
 .group { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); padding: 14px 8px 4px; }
 .row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px; border-radius: 12px; cursor: pointer; }
@@ -60,7 +76,6 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .small-acts { display: flex; gap: 8px; }
 .small-acts button { border: 0; background: none; color: var(--soft); cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 3px; font-size: 12.5px; }
 .empty { padding: 40px 12px; color: var(--soft); text-align: center; }
-.settings { overflow: auto; border-left: 1px solid var(--rule); background: var(--card); padding: 6px 18px 20px; }
 .set { padding: 14px 0; display: grid; gap: 8px; }
 .set + .set { border-top: 1px solid var(--rule); }
 .set .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -102,7 +117,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .linkish { border: 0; background: none; color: var(--soft); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 0; font-size: 13px; }
 .cloud { display: grid; gap: 6px; }
 .cloud ol { margin: 0; padding-left: 18px; color: var(--soft); display: grid; gap: 4px; font-size: 12.5px; }
-@media (max-width: 760px) { .main.with-settings { grid-template-columns: 1fr; } .settings { border-left: 0; border-top: 1px solid var(--rule); } }
+@media (max-width: 560px) { .top { flex-wrap: wrap; } .tabs { order: 3; width: 100%; } .tabs button { flex: 1; } }
 @media (max-width: 520px) { .row { grid-template-columns: 44px minmax(0, 1fr); } .acts, .more { grid-column: 2; } }
 @media (prefers-reduced-motion: reduce) { .switch i { transition: none; } }
 </style>
@@ -111,13 +126,18 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   <header class="top">
     <canvas id="homePic" aria-hidden="true"></canvas>
     <div class="title"><b>My flock</b><span id="summary">Getting ready</span></div>
-    <button type="button" class="btn" id="gear" aria-expanded="false" aria-controls="settings">Settings</button>
+    <nav class="tabs" role="tablist" aria-label="FlockAgents">
+      <button type="button" role="tab" data-tab="flock" aria-selected="true">Flock</button>
+      <button type="button" role="tab" data-tab="play" aria-selected="false">Play</button>
+      <button type="button" role="tab" data-tab="settings" aria-selected="false">Settings</button>
+    </nav>
   </header>
   <div class="notes" id="notes"></div>
   <div class="welcome" id="welcome" hidden></div>
   <div class="main" id="main">
-    <div class="list" id="list"><div class="empty">Looking for your chats.</div></div>
-    <aside class="settings" id="settings" hidden aria-label="Settings"></aside>
+    <div class="list" id="list" data-pane="flock" role="tabpanel"><div class="empty">Looking for your chats.</div></div>
+    <div id="play" data-pane="play" role="tabpanel" hidden></div>
+    <div id="settings" data-pane="settings" role="tabpanel" hidden></div>
   </div>
 </div>
 
@@ -401,25 +421,63 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     box.querySelectorAll('[data-pic]').forEach(cv => drawHouse(cv, cv.dataset.pic, 3, performance.now()));
   }
 
-  // ---- Settings ----
+  // ---- Settings, in groups ----
   const MODES = [['box', 'Chat box'], ['cursor', 'Cursor'], ['fly', 'Takes laps'], ['drop', 'Dropped'], ['home', 'Stays home']];
+  const setRow = (title, hint, control) => `<div class="set"><div class="head"><div><b>${title}</b>${hint ? `<span class="hint">${hint}</span>` : ''}</div>${control || ''}</div></div>`;
+  const sw = (key, on) => `<button type="button" class="switch" data-toggle="${key}" role="switch" aria-checked="${!!on}"><i></i></button>`;
+  const seg = (attr, now, items) => `<div class="seg">${items.map(([k, n]) => `<button type="button" data-${attr}="${k}" aria-pressed="${now === k}">${n}</button>`).join('')}</div>`;
   function drawSettings() {
     const st = S.settings;
-    $('#settings').innerHTML = `
-      <div class="set"><div><b>Your AI</b><span class="hint">The apps that tell FlockAgents what they're doing.</span></div>${conns()}</div>
-      <div class="set">${st.liveOk
-        ? `<div class="head"><div><b>Cloud chats</b><span class="hint">Your Claude chats on claude.ai are connected. Nothing to do here.</span></div><span class="pill ok"><i></i>Connected</span></div>
-           <details><summary class="linkish">Set up cloud chats on a different relay</summary>${cloudBox()}<div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="Key saved. Paste a new one to change it"><button type="button" class="btn" data-act="saveKey">Save</button></div></details>`
-        : `<details><summary><b>Cloud chats</b> <span class="pill"><i></i>Optional</span></summary>${cloudBox()}
-           <div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="${st.hasKey ? 'Key saved. Paste a new one to change it' : 'Your FlockAgents key (FlockAgents makes one for you)'}"><button type="button" class="btn" data-act="saveKey">Save</button><button type="button" class="btn" data-act="pasteKey">Paste</button></div></details>`}</div>
-      <div class="set"><div class="head"><div><b>Show the welcome again</b><span class="hint">The three steps from the first time.</span></div><button type="button" class="btn" data-act="welcomeAgain">Show</button></div></div>
-      <div class="set"><div><b>Where the bird lives</b><span class="hint">The bird of the chat you're in. Stays home keeps every bird on the perch unless one needs you. Drag the house to the other side of the screen to move the home there.</span></div><div class="seg">${MODES.map(([k, n]) => `<button type="button" data-mode="${k}" aria-pressed="${st.mode === k}">${n}</button>`).join('')}</div></div>
-      <div class="set"><div><b>Home</b><span class="hint">Where the flock lives on your screen.</span></div><div class="homes">${st.homes.map(h => `<button type="button" data-home="${h.key}" aria-pressed="${st.home === h.key}" title="${esc(h.note)}"><canvas data-pic="${h.key}"></canvas>${esc(h.name.split(' ')[0])}</button>`).join('')}</div></div>
-      <div class="set"><div class="head"><div><b>Follow the chat I'm on</b><span class="hint">The bird comes down to you in the chat you're in.</span></div><button type="button" class="switch" data-toggle="follow" role="switch" aria-checked="${st.follow}"><i></i></button></div></div>
-      <div class="set"><div class="head"><div><b>Show the flock</b><span class="hint">The home and its birds on your screen.</span></div><button type="button" class="switch" data-toggle="shown" role="switch" aria-checked="${st.shown}"><i></i></button></div></div>
-      <div class="set"><div class="head"><b>Bird size</b><div class="seg"><button type="button" data-size="small" aria-pressed="${st.size === 'small'}">Small</button><button type="button" data-size="normal" aria-pressed="${st.size !== 'small'}">Normal</button></div></div></div>
-      <div class="set"><div class="head"><div><b>${esc(st.version)}</b><span class="hint">${esc(st.update)}</span></div><button type="button" class="btn" data-act="checkUpdates">Check now</button></div></div>`;
+    const cloud = st.liveOk
+      ? `${setRow('Cloud chats', 'Your Claude chats on claude.ai are connected. Nothing to do here.', '<span class="pill ok"><i></i>Connected</span>')}
+         <details class="set"><summary class="linkish">Set up cloud chats on a different relay</summary>${cloudBox()}<div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="Key saved. Paste a new one to change it"><button type="button" class="btn" data-act="saveKey">Save</button></div></details>`
+      : `<details class="set"><summary><b>Cloud chats</b> <span class="pill"><i></i>Optional</span></summary>${cloudBox()}
+         <div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="${st.hasKey ? 'Key saved. Paste a new one to change it' : 'Your FlockAgents key (FlockAgents makes one for you)'}"><button type="button" class="btn" data-act="saveKey">Save</button><button type="button" class="btn" data-act="pasteKey">Paste</button></div></details>`;
+    $('#settings').innerHTML = `<div class="pane"><div class="groups">
+      <section class="group-card"><h3>Your AI</h3><div class="set"><span class="hint">The apps that tell FlockAgents what they're doing.</span>${conns()}</div>${cloud}</section>
+      <section class="group-card"><h3>Your home</h3>
+        <div class="set"><b>Home</b><div class="homes">${st.homes.map(h => `<button type="button" data-home="${h.key}" aria-pressed="${st.home === h.key}" title="${esc(h.note)}"><canvas data-pic="${h.key}"></canvas>${esc(h.name.split(' ')[0])}</button>`).join('')}</div></div>
+        ${setRow('Side of the screen', 'You can also drag the house across.', seg('side', st.side, [['left', 'Left'], ['right', 'Right']]))}
+        ${setRow('Bird size', '', seg('size', st.size === 'small' ? 'small' : 'normal', [['small', 'Small'], ['normal', 'Normal']]))}
+        ${setRow('Show the flock', 'The home and its birds on your screen.', sw('shown', st.shown))}
+      </section>
+      <section class="group-card"><h3>Your chat's bird</h3>
+        <div class="set"><div><b>Where it lives</b><span class="hint">The bird of the chat you're in. Stays home keeps every bird on the perch unless one needs you.</span></div>${seg('mode', st.mode, MODES)}</div>
+        ${setRow('Follow the chat I’m on', 'It comes down to you in the chat you have open.', sw('follow', st.follow))}
+      </section>
+      <section class="group-card"><h3>Sounds and fun</h3>
+        ${setRow('Bird sounds', 'A chirp when you double-click a bird, an egg lands or a bird flies to you.', sw('sounds', st.sounds))}
+        ${setRow('Dance after a big task', 'When a chat finishes something that took 15 minutes or more.', sw('autoDance', st.autoDance))}
+      </section>
+      <section class="group-card"><h3>About</h3>
+        ${setRow(esc(st.version), esc(st.update), '<button type="button" class="btn" data-act="checkUpdates">Check now</button>')}
+        ${setRow('The welcome', 'The three steps from the first time.', '<button type="button" class="btn" data-act="welcomeAgain">Show</button>')}
+      </section>
+    </div></div>`;
     document.querySelectorAll('[data-pic]').forEach(cv => drawHouse(cv, cv.dataset.pic, 3, performance.now()));
+  }
+
+  // ---- Play: everything fun, each with how to start it ----
+  function drawPlay() {
+    const p = S.play || {};
+    const games = [
+      { bird: 'cardinal', mood: 'onit', name: 'Murmuration', text: 'Your agents come out and follow your pointer. Move fast to shake some loose, click to split them up.', how: `<span class="chip"><kbd class="key">⌥</kbd><kbd class="key">X</kbd></span><button type="button" class="btn primary" data-act="murmur">${p.murmurOut ? 'Bring them home' : 'Start'}</button>` },
+      { bird: 'flamingo', mood: 'hum', name: 'Dance', text: 'Every kind of bird comes out and dances along the bottom of your screen.', how: `<button type="button" class="btn primary" data-act="dance">Dance now</button><span class="chip">${S.settings.autoDance ? 'Also after a big task' : 'Only when you ask'}</span>` },
+      { bird: 'canary', mood: 'done', name: 'Bird Choir', text: 'Double-click a bird on the perch and it chirps. Each one has its own song.', how: `<span class="chip">Double-click a bird</span><span class="chip">${S.settings.sounds ? 'Sounds on' : 'Sounds off'}</span>` },
+      { bird: 'penguin', mood: 'still', name: 'Bird Stack', text: 'Drag a bird on the perch onto another one. Stack them up until the tower wobbles over.', how: `<span class="chip">Drag a bird onto a bird</span>${p.bestStack ? `<span class="chip">Tallest: ${p.bestStack}</span>` : ''}` },
+      { bird: 'chicken', mood: 'egg', name: 'Egg Toss', text: 'Pull an egg back from the nest and let go. Catch it back in the nest to keep your streak.', how: `<span class="chip">Pull an egg from the nest</span>${p.bestToss ? `<span class="chip">Best streak: ${p.bestToss}</span>` : ''}` },
+    ];
+    $('#play').innerHTML = `<div class="pane"><div class="play">${games.map(g => `<section class="game">${svg(g.bird, g.mood)}<h4>${g.name}</h4><p>${g.text}</p><div class="how">${g.how}</div></section>`).join('')}</div></div>`;
+  }
+
+  // ---- The three places ----
+  let tab = 'flock';
+  function showTab(name) {
+    tab = name;
+    document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== name; });
+    if (name === 'settings') drawSettings();
+    if (name === 'play') drawPlay();
   }
 
   function draw() {
@@ -429,20 +487,16 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     drawNotes();
     drawWelcome();
     drawList();
-    if (!$('#settings').hidden && !document.activeElement?.closest('#settings input, #settings details')) drawSettings();
+    if (tab === 'settings' && !document.activeElement?.closest('#settings input, #settings details')) drawSettings();
+    if (tab === 'play') drawPlay();
   }
 
   // ---- Clicks ----
   document.addEventListener('click', e => {
     const t = e.target.closest('button, [data-row]');
     if (!t) return;
-    if (t.id === 'gear') {
-      const show = $('#settings').hidden;
-      $('#settings').hidden = !show; t.setAttribute('aria-expanded', String(show));
-      $('#main').classList.toggle('with-settings', show);
-      if (show) drawSettings();
-      return;
-    }
+    if (t.dataset.tab) { showTab(t.dataset.tab); return; }
+    if (t.dataset.side) { tell({ type: 'side', side: t.dataset.side }); S.settings.side = t.dataset.side; drawSettings(); return; }
     if (t.dataset.go) { tell({ type: 'go', id: t.dataset.go }); return; }
     if (t.dataset.bird) { if (t.getAttribute('aria-disabled') === 'true') return; tell({ type: 'bird', id: t.dataset.id, kind: t.dataset.bird }); return; }
     if (t.dataset.pick) { picking = picking === t.dataset.pick ? '' : t.dataset.pick; html = ''; drawList(); return; }

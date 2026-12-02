@@ -34,6 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let reports = ReportReader()
     private let updater = Updater()
     private var murmurKey: GlobalHotKey?
+    private let choir = Choir()
+    /// On unless you turned them off.
+    private var soundsOn: Bool { defaults.object(forKey: "sounds") == nil ? true : defaults.bool(forKey: "sounds") }
+    private var autoDance: Bool { defaults.object(forKey: "autoDance") == nil ? true : defaults.bool(forKey: "autoDance") }
     private let watchQueue = DispatchQueue(label: "perch.watch", qos: .utility)
     private let defaults = UserDefaults.standard
     private let stamps = ISO8601DateFormatter()
@@ -115,6 +119,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self = self else { return [] }
             let now = Date()
             return self.live.filter { $0.state != .resting || now.timeIntervalSince($0.lastActive) < 7 * 86_400 }.map { (id: $0.id, kind: self.kind(of: $0.id)) }
+        }
+        choir.on = soundsOn
+        stage.onChirp = { [weak self] kind in self?.choir.chirp(kind) }
+        stage.onTossStreak = { [weak self] streak in
+            guard let self = self else { return }
+            if streak > self.defaults.integer(forKey: "bestToss") { self.defaults.set(streak, forKey: "bestToss"); self.pushCenter() }
+        }
+        stage.onStacked = { [weak self] height in
+            guard let self = self else { return }
+            if height > self.defaults.integer(forKey: "bestStack") { self.defaults.set(height, forKey: "bestStack"); self.pushCenter() }
         }
         murmurKey = GlobalHotKey(keyCode: UInt32(kVK_ANSI_X), modifiers: UInt32(optionKey)) { [weak self] in self?.stage.toggleMurmuration() }
         stage.nestItems = { [weak self] in
@@ -421,7 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let isBusy = agent.state == .working || agent.state == .thinking
             if isBusy && !wasBusy { startedAt[agent.id] = now }
             // A big task done (a turn that ran fifteen minutes or more): the flock dances, at most every ten minutes.
-            if wasBusy && agent.state == .finished, let began = startedAt[agent.id], now.timeIntervalSince(began) >= 15 * 60,
+            if autoDance, wasBusy && agent.state == .finished, let began = startedAt[agent.id], now.timeIntervalSince(began) >= 15 * 60,
                now.timeIntervalSince(lastDance) > 600 {
                 lastDance = now
                 danceNow()
@@ -715,6 +729,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Date().timeIntervalSince(connectAt) > 3 { connectCache = Connectors.status(); connectAt = Date() }
         center.push([
             "welcome": !defaults.bool(forKey: "welcomeDone"),
+            "play": ["murmurOut": stage.murmur.isOut, "bestToss": defaults.integer(forKey: "bestToss"), "bestStack": defaults.integer(forKey: "bestStack")] as [String: Any],
             "connect": connectCache,
             "summary": summary.joined(separator: " · "),
             "groups": groups,
@@ -722,6 +737,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "settings": [
                 "live": reports.status, "liveOk": reports.isLive, "hasKey": !reports.key.isEmpty,
                 "relay": defaults.string(forKey: "server") ?? "",
+                "sounds": soundsOn, "autoDance": autoDance, "side": stage.side.rawValue,
                 "mode": stage.mode.rawValue, "home": stage.home.theme.key,
                 "homes": homeThemes.map { ["key": $0.key, "name": $0.name, "note": $0.note] },
                 "follow": watchScreen, "access": watcher.isAllowed, "accessWhy": accessReason(),
@@ -821,6 +837,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             connectAt = .distantPast
             pushCenter()
             if let words = words { say(words) }
+        case "sounds":
+            let on = message["on"] as? Bool ?? true
+            defaults.set(on, forKey: "sounds")
+            choir.on = on
+            if on { choir.chirp("canary") }
+            pushCenter()
+        case "autoDance":
+            defaults.set(message["on"] as? Bool ?? true, forKey: "autoDance")
+            pushCenter()
+        case "side":
+            stage.side = (message["side"] as? String) == "left" ? .left : .right
+            defaults.set(stage.side.rawValue, forKey: "side")
+            pushCenter()
+        case "murmur":
+            stage.toggleMurmuration()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.pushCenter() }
+        case "dance":
+            danceNow()
         case "welcomeDone":
             defaults.set(true, forKey: "welcomeDone")
             pushCenter()
