@@ -56,7 +56,12 @@ your own, free, and only you have its key.
    - a **network secret** (called "API credentials" in older apps) for your relay's host: a Bearer token sent in the
      `Authorization` header, whose value is your key (Flockmind → Cloud chats → **copy key**).
 
-The relay keeps only the last report from each chat, in memory, and only its fingerprint of your key.
+5. Recommended: in your relay's Vercel project, **Storage → Create → Blob** (private) and connect it. Vercel runs your
+   relay as several copies at once; with a Blob store they share one memory, so a report never lands in a copy your Mac
+   doesn't read. Without one it still works, but a report can now and then arrive late.
+
+The relay keeps only the last report from each chat (in that private Blob store, or in memory without one), and only its
+fingerprint of your key.
 
 ## Privacy
 

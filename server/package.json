@@ -2,6 +2,11 @@
   "name": "perch-service",
   "private": true,
   "version": "0.1.0",
-  "description": "The Perch relay: agents report what they are doing, your Perch app reads it.",
-  "engines": { "node": "22.x" }
+  "description": "The Flockmind relay: agents report what they are doing, your Flockmind app reads it.",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.9.0"
+  }
 }

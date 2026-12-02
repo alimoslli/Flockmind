@@ -324,7 +324,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // ---- Every agent, from the best source Perch has for it ----
     /// The id a reporting agent goes by here: its chat's own key when Perch has seen that chat, so it keeps its name and bird.
     private func reportId(_ report: Report) -> String {
-        seen.keys.first { $0.hasSuffix(report.id) } ?? "report:\(report.id)"
+        linkedKey(report.id, title: report.title) ?? "report:\(report.id)"
+    }
+
+    /// The key of the chat Perch saw on screen for this chat: by its address (it ends in the chat's id) or, when the
+    /// app doesn't show the address, by its name, when exactly one chat open on screen has that name.
+    private func linkedKey(_ id: String, title: String) -> String? {
+        if let byAddress = seen.keys.first(where: { $0.hasSuffix(id) }) { return byAddress }
+        let name = (title.isEmpty ? reports.roster.first { $0.id == id }?.title ?? "" : title).lowercased()
+        guard name.count >= 3 else { return nil }
+        let byName = open.filter { $0.title.lowercased() == name }.map { $0.key }
+        return byName.count == 1 ? byName[0] : nil
     }
 
     /// An agent as its own report describes it. Working goes stale after twenty minutes of silence.
@@ -405,7 +415,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var everyAgent: [Agent] {
-        let reported = remote.map { agent(for: $0) }
+        let busyOnScreen = Dictionary(open.filter { $0.looksBusy }.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        let reported = remote.map { report -> Agent in
+            var agent = self.agent(for: report)
+            if busyOnScreen[agent.id] != nil, ![.working, .thinking, .needsYou, .limited].contains(agent.state) {
+                agent.state = .thinking
+                agent.lastActive = busySince[agent.id] ?? Date()
+            }
+            return agent
+        }
         var ids = Set(reported.map { $0.id })
         let chats = open.map { agent(for: $0) }.filter { ids.insert($0.id).inserted }
         // Every other chat Claude lists, even ones that never reported and you haven't opened.
@@ -419,7 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// trusted to say a chat needs you (its "waiting" tag can be a day old), so only a chat's own live report can call a
     /// bird over. It counts as working only while it was busy in the last ten minutes.
     private func agent(for chat: RosterChat) -> Agent {
-        let id = seen.keys.first { $0.hasSuffix(chat.id) } ?? "report:\(chat.id)"
+        let id = linkedKey(chat.id, title: chat.title) ?? "report:\(chat.id)"
         let quiet = Date().timeIntervalSince(chat.updatedAt)
         let state: AgentState
         if chat.status == "working" && quiet < 600 && Date().timeIntervalSince(reports.rosterAt) < 600 { state = .working }
@@ -624,7 +642,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sitting += dozers
         }
         stage.show(perched: sitting, extra: max(0, resting.count - fits),
-                   you: you.flatMap { $0.state == .needsYou ? nil : stageBird($0) }, needy: needy.map(stageBird),
+                   you: you.flatMap { agent -> StageBird? in
+                       guard agent.state != .needsYou else { return nil }
+                       var bird = stageBird(agent)
+                       if agent.state == .resting { bird.mood = .idle; bird.line = "Your turn" }
+                       return bird
+                   }, needy: needy.map(stageBird),
                    state: HomeState(eggs: doneLog.count, working: working, needs: !needy.isEmpty, t: now.timeIntervalSinceReferenceDate * 1000))
         watchUsage(now)
         statusItem.button?.image = birdImage(kind: you.map { kind(of: $0.id) } ?? "chicken", height: 18)
