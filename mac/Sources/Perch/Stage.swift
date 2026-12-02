@@ -602,6 +602,8 @@ final class FlyerView: NSView {
     var tick = 0
     var flip = false
     var asking = false { didSet { needsDisplay = true } }
+    /// The home's label style, so a bird away from the perch holds up the same placard as the ones on it.
+    var look = labelLook(homeThemes[0]) { didSet { needsDisplay = true } }
     var onTap: (() -> Void)?
     var onGo: (() -> Void)?
     var onDropped: ((CGPoint) -> Void)?
@@ -631,12 +633,19 @@ final class FlyerView: NSView {
         ctx.setShouldAntialias(true)
         if asking && (bird.needs || !bird.ask.isEmpty) {
             drawAsk(above: r)
-        } else {
-            drawBubble(name: bird.name, line: bird.line, kind: bird.kind, centerX: r.midX, bottom: r.minY - 6, maxWidth: 230, tail: 6, in: bounds)
-            if bird.needs && tick % 6 < 4 {
-                let bang = NSAttributedString(string: "!", attributes: [.font: NSFont.systemFont(ofSize: 18, weight: .black), .foregroundColor: hexColor("#e8922a")])
-                bang.draw(at: CGPoint(x: r.maxX - 2, y: r.minY - 4))
+        } else if !bird.line.isEmpty || bird.needs {
+            // The same placard as on the perch: red when it needs you.
+            let flag: LabelFlag = bird.needs ? .needs : bird.mood == .knockedOut ? .out : bird.mood == .done ? .done : .none
+            let text: String
+            switch flag {
+            case .needs: text = "Needs you"
+            case .done: text = "Done ✓"
+            case .out: text = bird.line.contains("back ") ? "Back at " + (bird.line.components(separatedBy: "back ").last ?? "") : "Out of juice"
+            case .none:
+                let first = bird.line.components(separatedBy: " · ").first ?? bird.line
+                text = first.count > 24 ? String(first.prefix(23)) + "…" : first
             }
+            drawLabel(ctx, x: r.midX, bottom: r.minY - 4, head: r.minY + 2 * unit, name: bird.isYou ? "You · \(bird.name)" : bird.name, text: text, look: look, flag: flag, battery: nil)
         }
     }
 
@@ -808,8 +817,9 @@ final class Stage {
         let door = homeDoorOnScreen()
         var agents: [(id: String, kind: String, at: CGPoint, home: CGPoint, perched: Bool)] = []
         for agent in flockAgents() {
-            // A bird that needs you stays where it is: that's more important than play.
+            // A bird that needs you stays where it is: that's more important than play. At most twenty fly.
             if needy.contains(where: { $0.id == agent.id }) { continue }
+            if agents.count >= 20 { break }
             if let f = flyers[agent.id] {
                 let at = CGPoint(x: f.at.x, y: f.at.y)
                 agents.append((agent.id, agent.kind, at, at, true))
@@ -865,7 +875,7 @@ final class Stage {
         for bird in off {
             var shown = bird
             if lap != nil && bird.id == you?.id { shown.mood = .onIt }
-            if let f = flyers[bird.id] { f.view.bird = shown; f.view.asking = asking.contains(bird.id) && (bird.needs || !bird.ask.isEmpty) }
+            if let f = flyers[bird.id] { f.view.bird = shown; f.view.look = labelLook(home.theme); f.view.asking = asking.contains(bird.id) && (bird.needs || !bird.ask.isEmpty) }
             else { makeFlyer(shown) }
             // A bird that follows your cursor lets every click through, so it never gets in your way.
             flyers[bird.id]?.panel.ignoresMouseEvents = mode == .cursor && !bird.needs
@@ -921,6 +931,7 @@ final class Stage {
         if bird.needs { onChirp?(bird.kind) }
         let view = FlyerView(bird: bird)
         view.unit = unit
+        view.look = labelLook(home.theme)
         let panel = overlayPanel(size: FlyerView.size)
         panel.contentView = view
         let id = bird.id
