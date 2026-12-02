@@ -6,7 +6,7 @@
 // description, or a fixed phrase. Never a message, a command, a file's contents, or a path.
 //
 // It needs no packages. It never throws and never prints: a failure just means one report is missed.
-import { createReadStream, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -14,15 +14,28 @@ import { basename, dirname, join } from 'node:path'
 const STEP_EVERY_MS = 15_000
 /** How often the chat's name is looked up again (a chat can be renamed). */
 const TITLE_EVERY_MS = 10 * 60_000
-/** Your Perch. PERCH_URL can point somewhere else. */
-export const PERCH_HOME = 'https://perch-ali-b745.vercel.app'
-/** Where Perch for Mac keeps the key you pasted into Live reports. */
-const MAC_KEY = join(homedir(), 'Library', 'Application Support', 'Perch', 'key')
+/** Perch for Mac's own folder. A chat on the same Mac reports straight into it: no key, no server, nothing online. */
+export const MAC_HOME = join(homedir(), 'Library', 'Application Support', 'Perch')
+/** Where Perch for Mac keeps the key for cloud chats. */
+const MAC_KEY = join(MAC_HOME, 'key')
 
-/** Where to report, or null to stay quiet. */
+/** Where to report a cloud chat (your relay, PERCH_URL), or null. */
 export function perchUrl(env) {
-  const base = String(env.PERCH_URL || PERCH_HOME).replace(/\/+$/, '')
+  const base = String(env.PERCH_URL || '').replace(/\/+$/, '')
   return /^https:\/\//.test(base) ? base : null
+}
+
+/** On a Mac with Perch installed, the folder to report into; else null. */
+export function macFolder(platform = process.platform, exists = existsSync) {
+  return platform === 'darwin' && exists(MAC_HOME) ? join(MAC_HOME, 'agents') : null
+}
+
+/** Writes the report into Perch for Mac's folder in one step, so Perch never reads half a file. */
+export function writeLocal(folder, body) {
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  const file = join(folder, body.id.replace(/[^A-Za-z0-9_.-]/g, '_') + '.json')
+  writeFileSync(file + '.tmp', JSON.stringify(body), { mode: 0o600 })
+  renameSync(file + '.tmp', file)
 }
 
 /** The key to send. In a cloud chat the key is added on the way out, so none is kept here. On a Mac it is the one
@@ -137,6 +150,13 @@ export function cloudId(env) {
   return m ? `session_${m[1]}` : null
 }
 
+/** The Mac app this chat runs in (its terminal or editor), so Perch can bring it forward. */
+export function hostApp(env) {
+  const names = { Apple_Terminal: 'Terminal', 'iTerm.app': 'iTerm2', WarpTerminal: 'Warp', ghostty: 'Ghostty', WezTerm: 'WezTerm', vscode: 'Code', zed: 'Zed' }
+  if (env.CURSOR_TRACE_ID || /cursor/i.test(env.VSCODE_GIT_ASKPASS_MAIN ?? '')) return 'Cursor'
+  return names[env.TERM_PROGRAM] ?? (env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop' ? 'Claude' : '')
+}
+
 /** The local day, so eggs start over each morning. */
 export const dayOf = ms => new Date(ms).toDateString()
 
@@ -216,9 +236,10 @@ export function next(notes, event, now) {
 }
 
 async function main() {
+  const local = cloudId(process.env) ? null : macFolder()
   const base = perchUrl(process.env)
   const key = perchKey(process.env)
-  if (!base || !key) return
+  if (!local && (!base || !key)) return
   let event
   try { event = JSON.parse(readFileSync(0, 'utf8')) } catch { return }
   const cloud = cloudId(process.env)
@@ -245,6 +266,8 @@ async function main() {
     project: typeof event.cwd === 'string' ? basename(event.cwd).slice(0, 60) : '',
     title: n.title ?? '', state: n.state, line: n.line, task: n.task ?? '', jobs: (n.jobs ?? []).slice(0, 3), eggs: n.eggs, total: n.total, helpers: n.helpers, since: n.since, at: now,
   }
+  // On this Mac: straight into Perch's folder. Elsewhere (a cloud chat): to your relay.
+  if (local) { try { writeLocal(local, { ...body, host: hostApp(process.env) }) } catch {} return }
   await fetch(`${base}/api/report`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },

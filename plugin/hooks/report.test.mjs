@@ -64,8 +64,11 @@ test('sending starts a turn, steps are spaced out, tasks are eggs, helpers come 
 })
 
 test('it reports to your Perch by default, with the key from the Mac app, or the cloud adds it', async () => {
-  const { perchUrl, perchKey, PERCH_HOME } = await import('./report.mjs')
-  assert.equal(perchUrl({}), PERCH_HOME)
+  const { perchUrl, perchKey, macFolder } = await import('./report.mjs')
+  assert.equal(perchUrl({}), null, 'no relay unless you set one')
+  assert.equal(macFolder('linux', () => true), null, 'only on a Mac')
+  assert.equal(macFolder('darwin', () => false), null, 'only with Perch installed')
+  assert.match(macFolder('darwin', () => true), /Perch\/agents$/)
   assert.equal(perchUrl({ PERCH_URL: 'https://example.test/' }), 'https://example.test')
   assert.equal(perchUrl({ PERCH_URL: 'http://plain.test' }), null, 'never without https')
   assert.equal(perchKey({ CLAUDE_CODE_REMOTE: 'true' }, () => { throw new Error('no file') }), 'added-on-the-way-out')
@@ -131,4 +134,23 @@ test('a question for you or a plan to approve brings the bird to you', async () 
   assert.equal(r.notes.state, 'working', 'answered: back to work')
   r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'ExitPlanMode', tool_input: {} }, 7_000_200)
   assert.deepEqual([r.notes.state, r.notes.line], ['needs', 'Wants your OK on a plan'])
+})
+
+test('a report on this Mac lands whole in Perch\'s folder', async () => {
+  const { writeLocal } = await import('./report.mjs')
+  const { mkdtempSync, readFileSync, readdirSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const dir = join(mkdtempSync(join(tmpdir(), 'perch-')), 'agents')
+  writeLocal(dir, { id: 'abc-123/../x', state: 'working', line: 'Writing code' })
+  const files = readdirSync(dir)
+  assert.deepEqual(files, ['abc-123_.._x.json'], 'one file, no path tricks, no leftover temp file')
+  assert.equal(JSON.parse(readFileSync(join(dir, files[0]), 'utf8')).line, 'Writing code')
+})
+
+test('it names the app a chat runs in', async () => {
+  const { hostApp } = await import('./report.mjs')
+  assert.equal(hostApp({ TERM_PROGRAM: 'iTerm.app' }), 'iTerm2')
+  assert.equal(hostApp({ TERM_PROGRAM: 'vscode', CURSOR_TRACE_ID: 'x' }), 'Cursor')
+  assert.equal(hostApp({}), '')
 })

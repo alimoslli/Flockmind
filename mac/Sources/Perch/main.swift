@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isWatching = false
     private var isReading = false
     private var isFetching = false
+    private var connectCache: [[String: Any]] = []
+    private var connectAt = Date.distantPast
     private var localNewest = Date.distantPast
     private var localCount = -1
 
@@ -135,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         readAgents()
         fetchReports()
         // Asked once: following the chat you're on needs the Mac's permission.
-        if watchScreen && !watcher.isAllowed && !defaults.bool(forKey: "askedAccess") {
+        if watchScreen && !watcher.isAllowed && !defaults.bool(forKey: "askedAccess") && defaults.bool(forKey: "welcomeDone") {
             defaults.set(true, forKey: "askedAccess")
             watcher.ask()
         }
@@ -657,12 +659,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !needy.isEmpty { summary.append("\(needy.count) need\(needy.count == 1 ? "s" : "") you") }
         summary.append("\(doneLog.count) done today")
         let eggsEver = defaults.integer(forKey: "eggsEver")
+        if Date().timeIntervalSince(connectAt) > 3 { connectCache = Connectors.status(); connectAt = Date() }
         center.push([
+            "welcome": !defaults.bool(forKey: "welcomeDone"),
+            "connect": connectCache,
             "summary": summary.joined(separator: " · "),
             "groups": groups,
             "home": stage.home.theme.key,
             "settings": [
                 "live": reports.status, "liveOk": reports.isLive, "hasKey": !reports.key.isEmpty,
+                "relay": defaults.string(forKey: "server") ?? "",
                 "mode": stage.mode.rawValue, "home": stage.home.theme.key,
                 "homes": homeThemes.map { ["key": $0.key, "name": $0.name, "note": $0.note] },
                 "follow": watchScreen, "access": watcher.isAllowed, "accessWhy": accessReason(),
@@ -756,12 +762,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let id = message["id"] as? String { forget(id); refreshBird(); pushCenter() }
         case "checkUpdates":
             checkNow()
+        case "connect":
+            guard let key = message["key"] as? String else { return }
+            let words = Connectors.connect(key)
+            connectAt = .distantPast
+            pushCenter()
+            if let words = words { say(words) }
+        case "welcomeDone":
+            defaults.set(true, forKey: "welcomeDone")
+            pushCenter()
+        case "welcomeAgain":
+            defaults.set(false, forKey: "welcomeDone")
+            pushCenter()
+        case "relay":
+            reports.saveServer(message["url"] as? String ?? "")
+            fetchReports()
+            pushCenter()
+        case "deployRelay":
+            NSWorkspace.shared.open(Connectors.deployURL)
+        case "copyKey", "copyFingerprint":
+            // Perch makes the key the first time it's needed, keeps it in a file only you can read, and copies it.
+            if reports.key.isEmpty { reports.saveKey(Connectors.newKey()) }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(message["type"] as? String == "copyKey" ? reports.key : Connectors.fingerprint(reports.key), forType: .string)
+            pushCenter()
         case "copySeen":
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(seenReport(), forType: .string)
         default:
             break
         }
+    }
+
+    private func say(_ words: String) {
+        let alert = NSAlert()
+        alert.messageText = words
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     @objc private func openCenter() {
@@ -841,6 +878,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
+}
+
+// Run by Codex or Cursor on each step ("Perch --report codex"): write one report and exit, with no window.
+if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--report" {
+    HookReporter.run(app: CommandLine.arguments[2] == "cursor" ? "cursor" : "codex")
+    exit(0)
 }
 
 let app = NSApplication.shared

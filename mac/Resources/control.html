@@ -83,6 +83,25 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .homes canvas { image-rendering: pixelated; }
 .keyrow { display: flex; gap: 6px; flex-wrap: wrap; }
 .keyrow input { flex: 1; min-width: 140px; font: inherit; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--rule); background: var(--bg); color: var(--ink); }
+.welcome { overflow: auto; padding: 22px 22px 30px; display: grid; gap: 18px; align-content: start; max-width: 620px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+.welcome h1 { margin: 0; font-size: 22px; }
+.welcome p.lead { margin: 4px 0 0; color: var(--soft); font-size: 14.5px; }
+.steps { display: flex; gap: 6px; }
+.steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--rule); }
+.steps i.on { background: var(--ok); }
+.facts { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.facts li { display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; padding: 8px 12px; color: var(--soft); }
+.facts li b { color: var(--ink); display: block; }
+.facts svg.bird { width: 32px; height: 42px; }
+.conns { display: grid; gap: 8px; }
+.conn { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; padding: 10px 14px; }
+.conn b { display: block; }
+.conn span { color: var(--soft); font-size: 12.5px; }
+.conn .pill { justify-self: end; }
+.wnav { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.linkish { border: 0; background: none; color: var(--soft); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 0; font-size: 13px; }
+.cloud { display: grid; gap: 6px; }
+.cloud ol { margin: 0; padding-left: 18px; color: var(--soft); display: grid; gap: 4px; font-size: 12.5px; }
 @media (max-width: 760px) { .main.with-settings { grid-template-columns: 1fr; } .settings { border-left: 0; border-top: 1px solid var(--rule); } }
 @media (max-width: 520px) { .row { grid-template-columns: 44px minmax(0, 1fr); } .acts, .more { grid-column: 2; } }
 @media (prefers-reduced-motion: reduce) { .switch i { transition: none; } }
@@ -95,6 +114,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     <button type="button" class="btn" id="gear" aria-expanded="false" aria-controls="settings">Settings</button>
   </header>
   <div class="notes" id="notes"></div>
+  <div class="welcome" id="welcome" hidden></div>
   <div class="main" id="main">
     <div class="list" id="list"><div class="empty">Looking for your chats.</div></div>
     <aside class="settings" id="settings" hidden aria-label="Settings"></aside>
@@ -333,9 +353,52 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   // ---- Notes at the top: only when something needs fixing ----
   function drawNotes() {
     const st = S.settings, out = [];
-    if (!st.hasKey) out.push(`<div class="note warn"><p><b>Connect your chats.</b> Copy your Perch key, then press Paste my key.</p><button type="button" class="btn primary" data-act="pasteKey">Paste my key</button></div>`);
     if (st.follow && !st.access) out.push(`<div class="note warn"><p><b>Perch can't see which chat you're in.</b> ${esc(st.accessWhy || '')}</p><button type="button" class="btn" data-act="fixAccess">Fix it</button></div>`);
     $('#notes').innerHTML = out.join('');
+  }
+
+  // ---- Your AI: which apps report to Perch ----
+  const PILL = { connected: ['ok', 'Connected'], ready: ['ok', 'Ready'], off: ['off', 'Not connected'], missing: ['', 'Not on this Mac'] };
+  function conns() {
+    return `<div class="conns">${(S.connect || []).map(c => {
+      const [cls, word] = PILL[c.status] || ['', c.status];
+      const act = c.action ? `<button type="button" class="btn${c.status === 'off' ? ' primary' : ''}" data-connect="${esc(c.key)}">${esc(c.action)}</button>` : `<span class="pill ${cls}"><i></i>${word}</span>`;
+      return `<div class="conn"><div><b>${esc(c.name)}</b><span>${esc(c.note)}</span></div>${act}</div>`;
+    }).join('')}</div>`;
+  }
+  function cloudBox() {
+    const st = S.settings;
+    return `<div class="cloud"><b>Claude Code in the cloud</b><span class="hint">Chats on claude.ai/code run on Anthropic's computers, so they need a small relay to reach this Mac. Optional.</span>
+      <ol><li>Make your relay with one click: <button type="button" class="linkish" data-act="deployRelay">Deploy to Vercel</button> (free). It asks for a key fingerprint: <button type="button" class="linkish" data-act="copyFingerprint">copy it here</button>.</li>
+      <li>Paste your relay's address below.</li>
+      <li>In each cloud environment add a network secret for that address with your key (<button type="button" class="linkish" data-act="copyKey">copy key</button>), and the variable PERCH_URL with the address.</li></ol>
+      <div class="keyrow"><input id="relayBox" type="url" autocomplete="off" placeholder="${esc(st.relay || 'https://your-relay.vercel.app')}"><button type="button" class="btn" data-act="saveRelay">Save</button></div>
+      <span class="hint">${esc(st.live)}</span></div>`;
+  }
+
+  // ---- The welcome: three short steps, the first time ----
+  let step = 0;
+  function drawWelcome() {
+    const box = $('#welcome');
+    const show = !!S.welcome;
+    box.hidden = !show; $('#main').hidden = show;
+    if (!show) return;
+    const dots = `<div class="steps">${[0, 1, 2].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>`;
+    let body = '';
+    if (step === 0) body = `<div><h1>Meet your flock</h1><p class="lead">Every AI chat you have gets its own bird. They live in a little home on the edge of your screen.</p></div>
+      <ul class="facts">
+        <li>${svg('cardinal', 'working')}<div><b>Working birds sit on the perch</b>Each one says what its chat is doing, in a few words.</div></li>
+        <li>${svg('duck', 'needs')}<div><b>A bird flies to you when a chat needs you</b>Tap it and Perch takes you straight to that chat.</div></li>
+        <li>${svg('chicken', 'done')}<div><b>Finished tasks are eggs</b>They fly into the home. Hatch your 100th for the rarest bird.</div></li>
+      </ul>
+      <div><b>Pick a home</b><div class="homes" style="margin-top:8px">${S.settings.homes.map(h => `<button type="button" data-home="${h.key}" aria-pressed="${S.settings.home === h.key}" title="${esc(h.note)}"><canvas data-pic="${h.key}"></canvas>${esc(h.name.split(' ')[0])}</button>`).join('')}</div></div>`;
+    if (step === 1) body = `<div><h1>Connect your AI</h1><p class="lead">Perch only reads what each app says it is doing: never your messages, code or files.</p></div>${conns()}
+      <details><summary class="linkish">Use Claude Code in the cloud too?</summary>${cloudBox()}</details>`;
+    if (step === 2) body = `<div><h1>Know which chat you're in</h1><p class="lead">So the bird of the chat you have open can sit with you, Perch needs your Mac's Accessibility permission. It only reads the open chat's address. Optional.</p></div>
+      <div class="conn"><div><b>${S.settings.access ? 'Allowed' : 'Not allowed yet'}</b><span>${esc(S.settings.accessWhy || 'You can change this later in Settings.')}</span></div>${S.settings.access ? '<span class="pill ok"><i></i>Done</span>' : '<button type="button" class="btn primary" data-act="fixAccess">Allow</button>'}</div>`;
+    const next = step < 2 ? `<button type="button" class="btn primary" data-wstep="${step + 1}">Next</button>` : `<button type="button" class="btn primary" data-act="welcomeDone">Start</button>`;
+    box.innerHTML = `${dots}${body}<div class="wnav">${step > 0 ? `<button type="button" class="linkish" data-wstep="${step - 1}">Back</button>` : '<span></span>'}${next}</div>`;
+    box.querySelectorAll('[data-pic]').forEach(cv => drawHouse(cv, cv.dataset.pic, 3, performance.now()));
   }
 
   // ---- Settings ----
@@ -343,8 +406,10 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   function drawSettings() {
     const st = S.settings;
     $('#settings').innerHTML = `
-      <div class="set"><div class="head"><div><b>Live reports</b><span class="hint">${esc(st.live)}</span></div><span class="pill ${st.liveOk ? 'ok' : 'off'}"><i></i>${st.liveOk ? 'Connected' : 'Not connected'}</span></div>
-        <div class="keyrow"><input id="keyBox" type="password" autocomplete="off" placeholder="${st.hasKey ? 'Key saved. Paste a new one to change it' : 'Paste your Perch key'}"><button type="button" class="btn" data-act="saveKey">Save</button><button type="button" class="btn" data-act="pasteKey">Paste my key</button></div></div>
+      <div class="set"><div><b>Your AI</b><span class="hint">The apps that tell Perch what they're doing.</span></div>${conns()}</div>
+      <div class="set"><details${st.hasKey ? ' open' : ''}><summary><b>Cloud chats</b> <span class="pill ${st.liveOk ? 'ok' : ''}"><i></i>${st.liveOk ? 'Connected' : 'Optional'}</span></summary>${cloudBox()}
+        <div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="${st.hasKey ? 'Key saved. Paste a new one to change it' : 'Your Perch key (Perch makes one for you)'}"><button type="button" class="btn" data-act="saveKey">Save</button><button type="button" class="btn" data-act="pasteKey">Paste</button></div></details></div>
+      <div class="set"><div class="head"><div><b>Show the welcome again</b><span class="hint">The three steps from the first time.</span></div><button type="button" class="btn" data-act="welcomeAgain">Show</button></div></div>
       <div class="set"><div><b>Where the bird lives</b><span class="hint">The bird of the chat you're in.</span></div><div class="seg">${MODES.map(([k, n]) => `<button type="button" data-mode="${k}" aria-pressed="${st.mode === k}">${n}</button>`).join('')}</div></div>
       <div class="set"><div><b>Home</b><span class="hint">Where the flock lives on your screen.</span></div><div class="homes">${st.homes.map(h => `<button type="button" data-home="${h.key}" aria-pressed="${st.home === h.key}" title="${esc(h.note)}"><canvas data-pic="${h.key}"></canvas>${esc(h.name.split(' ')[0])}</button>`).join('')}</div></div>
       <div class="set"><div class="head"><div><b>Follow the chat I'm on</b><span class="hint">The bird comes down to you in the chat you're in.</span></div><button type="button" class="switch" data-toggle="follow" role="switch" aria-checked="${st.follow}"><i></i></button></div></div>
@@ -359,8 +424,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     $('#summary').textContent = S.summary;
     drawHouse($('#homePic'), S.home, (S.summary.match(/(\d+) done/) || [])[1] > 0 ? 1 : 0, performance.now());
     drawNotes();
+    drawWelcome();
     drawList();
-    if (!$('#settings').hidden && !document.activeElement?.closest('#settings input')) drawSettings();
+    if (!$('#settings').hidden && !document.activeElement?.closest('#settings input, #settings details')) drawSettings();
   }
 
   // ---- Clicks ----
@@ -383,6 +449,11 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     if (t.dataset.home) { tell({ type: 'home', home: t.dataset.home }); S.settings.home = S.home = t.dataset.home; draw(); drawSettings(); return; }
     if (t.dataset.size) { tell({ type: 'size', size: t.dataset.size }); S.settings.size = t.dataset.size; drawSettings(); return; }
     if (t.dataset.toggle) { const on = t.getAttribute('aria-checked') !== 'true'; t.setAttribute('aria-checked', String(on)); tell({ type: t.dataset.toggle, on }); return; }
+    if (t.dataset.wstep) { step = Number(t.dataset.wstep); drawWelcome(); return; }
+    if (t.dataset.connect) { tell({ type: 'connect', key: t.dataset.connect }); return; }
+    if (t.dataset.act === 'welcomeDone') { tell({ type: 'welcomeDone' }); S.welcome = false; step = 0; draw(); return; }
+    if (t.dataset.act === 'welcomeAgain') { tell({ type: 'welcomeAgain' }); S.welcome = true; step = 0; draw(); return; }
+    if (t.dataset.act === 'saveRelay') { const v = ($('#relayBox')?.value || '').trim(); if (v) { tell({ type: 'relay', url: v }); $('#relayBox').value = ''; } return; }
     if (t.dataset.act === 'saveKey') { const k = $('#keyBox').value.trim(); if (k) { tell({ type: 'key', key: k }); $('#keyBox').value = ''; } return; }
     if (t.dataset.act) { tell({ type: t.dataset.act }); return; }
     if (t.dataset.row) { open = open === t.dataset.row ? '' : t.dataset.row; if (open !== picking) picking = ''; html = ''; drawList(); }

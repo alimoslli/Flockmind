@@ -52,6 +52,8 @@ final class ReportReader {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Perch", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         keyFile = folder.appendingPathComponent("key")
+        // Copies set up before relays were your own used the first relay: keep it for them.
+        if defaults.string(forKey: "server") == nil && !key.isEmpty { defaults.set("https://perch-ali-b745.vercel.app", forKey: "server") }
         // The last chat list is kept on this Mac too, so a restart of Perch or of the Perch service never loses it.
         if let data = defaults.data(forKey: "roster"), let kept = try? JSONDecoder().decode([RosterChat].self, from: data) {
             roster = kept
@@ -68,7 +70,7 @@ final class ReportReader {
     }
 
     /// Your relay for cloud chats (see the README). Saved when you set up cloud chats.
-    var server: String { defaults.string(forKey: "server") ?? "https://perch-ali-b745.vercel.app" }
+    var server: String { defaults.string(forKey: "server") ?? "" }
 
     func saveServer(_ address: String) {
         var clean = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -96,8 +98,8 @@ final class ReportReader {
 
     func fetch(_ done: @escaping ([Report]?) -> Void) {
         let key = self.key
-        guard !key.isEmpty, let url = URL(string: server + "/api/flock") else {
-            status = "Cloud chats aren't set up."
+        guard !key.isEmpty, !server.isEmpty, let url = URL(string: server + "/api/flock") else {
+            status = key.isEmpty ? "Cloud chats aren't set up." : "Add your relay's address."
             isLive = false
             done(nil)
             return
