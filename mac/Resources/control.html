@@ -113,7 +113,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
 .conn b { display: block; }
 .conn span { color: var(--soft); font-size: 12.5px; }
 .conn .pill { justify-self: end; }
-.wnav { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.wnav { display: flex; justify-content: space-between; align-items: center; gap: 10px; position: sticky; bottom: -30px; margin: 0 -22px -30px; padding: 12px 22px 16px; background: var(--bg); border-top: 1px solid var(--rule); } /* the way on is always in view, however short the window */
 .linkish { border: 0; background: none; color: var(--soft); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 0; font-size: 13px; }
 .cloud { display: grid; gap: 6px; }
 .cloud ol { margin: 0; padding-left: 18px; color: var(--soft); display: grid; gap: 4px; font-size: 12.5px; }
@@ -649,7 +649,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
     if (step === 1) body = `<div><h1>Connect your AI</h1><p class="lead">Flockmind only reads what each app says it is doing: never your messages, code or files.</p></div>${conns()}
       <details><summary class="linkish">Use Claude Code in the cloud too?</summary>${cloudBox()}</details>`;
     if (step === 2) body = `<div><h1>Know which chat you're in</h1><p class="lead">So the bird of the chat you have open can sit with you, Flockmind needs your Mac's Accessibility permission. It only reads the open chat's address. Optional.</p></div>
-      <div class="conn"><div><b>${S.settings.access ? 'Allowed' : 'Not allowed yet'}</b><span>${esc(S.settings.accessWhy || 'You can change this later in Settings.')}</span></div>${S.settings.access ? '<span class="pill ok"><i></i>Done</span>' : '<button type="button" class="btn primary" data-act="fixAccess">Allow</button>'}</div>`;
+      <div class="conn"><div><b>${S.settings.access ? 'Allowed' : 'Not allowed yet'}</b><span>${S.settings.access ? 'The bird of the chat you have open will sit with you.' : 'Click Allow, then switch Flockmind on in the list that opens. You can change this later in Settings.'}</span></div>${S.settings.access ? '<span class="pill ok"><i></i>Done</span>' : '<button type="button" class="btn primary" data-act="fixAccess">Allow</button>'}</div>`;
     const next = step < 2 ? `<button type="button" class="btn primary" data-wstep="${step + 1}">Next</button>` : `<button type="button" class="btn primary" data-act="welcomeDone">Start</button>`;
     box.innerHTML = `${dots}${body}<div class="wnav">${step > 0 ? `<button type="button" class="linkish" data-wstep="${step - 1}">Back</button>` : '<span></span>'}${next}</div>`;
     box.querySelectorAll('[data-pic]').forEach(cv => drawHouse(cv, cv.dataset.pic, 3, performance.now()));
