@@ -38,7 +38,7 @@ final class Updater {
         if now { asked = true }
         // Already on it (downloading, or holding the update for a quiet moment): say so, and if you asked, go now.
         guard !busy else { done?(asked ? "Installing the update now." : status); return }
-        guard canUpdate else { finish("Updates start once FlockAgents is in Applications.", done); return }
+        guard canUpdate else { finish("Updates start once Flockmind is in Applications.", done); return }
         busy = true
         var request = URLRequest(url: latest)
         request.setValue("Perch", forHTTPHeaderField: "User-Agent")
@@ -51,10 +51,10 @@ final class Updater {
                   let tag = top["tag_name"] as? String,
                   let newest = Int(tag.split(separator: ".").last ?? ""),
                   let assets = top["assets"] as? [[String: Any]],
-                  let zip = assets.first(where: { ($0["name"] as? String) == "FlockAgents.zip" })?["browser_download_url"] as? String,
+                  let zip = assets.first(where: { ($0["name"] as? String) == "Flockmind.zip" })?["browser_download_url"] as? String,
                   let zipURL = URL(string: zip), zipURL.host == "github.com" || zipURL.host?.hasSuffix(".githubusercontent.com") == true
             else { return self.finish("Can't reach the downloads page right now.", done) }
-            guard newest > self.build else { return self.finish("FlockAgents is up to date (build \(self.build)).", done) }
+            guard newest > self.build else { return self.finish("Flockmind is up to date (build \(self.build)).", done) }
             self.download(zipURL, newest: newest, ready: ready, done: done)
         }.resume()
     }
@@ -63,19 +63,19 @@ final class Updater {
         URLSession.shared.downloadTask(with: url) { [weak self] file, response, _ in
             guard let self = self else { return }
             guard let file = file, (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return self.finish("The update didn't download. FlockAgents will try again later.", done)
+                return self.finish("The update didn't download. Flockmind will try again later.", done)
             }
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("perch-update-\(newest)")
             try? FileManager.default.removeItem(at: folder)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let zip = folder.appendingPathComponent("FlockAgents.zip")
+            let zip = folder.appendingPathComponent("Flockmind.zip")
             try? FileManager.default.moveItem(at: file, to: zip)
             guard self.run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path]).ok else {
-                return self.finish("The update couldn't be opened. FlockAgents will try again later.", done)
+                return self.finish("The update couldn't be opened. Flockmind will try again later.", done)
             }
             let app = folder.appendingPathComponent(Rename.appName)
             guard self.isPerch(app) else {
-                return self.finish("The update isn't signed as FlockAgents, so it wasn't installed.", done)
+                return self.finish("The update isn't signed as Flockmind, so it wasn't installed.", done)
             }
             DispatchQueue.main.async {
                 // Wait for a quiet moment (no card on screen), then swap.
@@ -98,14 +98,14 @@ final class Updater {
 
     private func whenReady(_ ready: @escaping () -> Bool, then: @escaping () -> Void) {
         if asked || ready() { then(); return }
-        status = "A new FlockAgents is ready. It installs when no chat needs you, or press Check now."
+        status = "A new Flockmind is ready. It installs when no chat needs you, or press Check now."
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.whenReady(ready, then: then) }
     }
 
     private func install(_ app: URL, newest: Int, done: ((String) -> Void)?) {
         let current = Bundle.main.bundleURL
         let target = current.deletingLastPathComponent().appendingPathComponent(Rename.appName)
-        let old = FileManager.default.temporaryDirectory.appendingPathComponent("FlockAgents-old-\(build).app")
+        let old = FileManager.default.temporaryDirectory.appendingPathComponent("Flockmind-old-\(build).app")
         try? FileManager.default.removeItem(at: old)
         do {
             // Move this copy aside (it keeps running), put the new one in its place, then open it.
@@ -114,7 +114,7 @@ final class Updater {
             try FileManager.default.copyItem(at: app, to: target)
         } catch {
             if !FileManager.default.fileExists(atPath: current.path) { try? FileManager.default.moveItem(at: old, to: current) }
-            return finish("The update couldn't be put in Applications. FlockAgents will try again later.", done)
+            return finish("The update couldn't be put in Applications. Flockmind will try again later.", done)
         }
         _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", target.path])
         status = "Updated to build \(newest)."

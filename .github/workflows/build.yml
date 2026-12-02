@@ -26,8 +26,8 @@ jobs:
       - name: Keep the app with this run
         uses: actions/upload-artifact@v4
         with:
-          name: FlockAgents
-          path: mac/build/FlockAgents.zip
+          name: Flockmind
+          path: mac/build/Flockmind.zip
       - name: Put it on the downloads page
         # Only main publishes; dev builds just check that everything compiles.
         if: github.ref == 'refs/heads/main'
@@ -35,4 +35,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd plugin && zip -qr ../perch-plugin.zip . -x '*.test.mjs')
-          gh release create "v1.1.${{ github.run_number }}" mac/build/FlockAgents.zip mac/build/Perch.zip perch-plugin.zip --title "FlockAgents 1.1 (build ${{ github.run_number }})" --notes "FlockAgents updates itself from here. The first time, download FlockAgents.zip, open it, and drag FlockAgents to Applications. Perch.zip is the same app for copies from before build 75, which update through it. perch-plugin.zip is the Claude Code plug-in."
+          gh release create "v1.1.${{ github.run_number }}" mac/build/Flockmind.zip mac/build/FlockAgents.zip mac/build/Perch.zip perch-plugin.zip --title "Flockmind 1.1 (build ${{ github.run_number }})" --notes "Flockmind updates itself from here. The first time, download Flockmind.zip, open it, and drag Flockmind to Applications. FlockAgents.zip and Perch.zip are the same app for older copies, which update through them. perch-plugin.zip is the Claude Code plug-in."

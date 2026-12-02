@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import Carbon
 
-// Murmuration: Option+X calls your agents out (the ones in your FlockAgents list, sleeping ones too) and they swirl
+// Murmuration: Option+X calls your agents out (the ones in your Flockmind list, sleeping ones too) and they swirl
 // after your pointer as one flock. Move fast and the slower ones get shaken loose, then catch up. Click near them and
 // they split apart for a moment. Option+X again and they fly home: the ones from the perch land back on their spots,
 // the rest go back in through the door.

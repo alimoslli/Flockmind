@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var doneLog: [DoneItem] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Installed as Perch.app by an older copy's update: become FlockAgents.app and reopen from there.
+        // Installed as Perch.app by an older copy's update: become Flockmind.app and reopen from there.
         if Rename.moveIfNeeded() { NSApp.terminate(nil); return }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = birdImage(kind: "chicken", height: 18)
@@ -121,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stage.onEdgeMoved = { [weak self] y in self?.defaults.set(Double(y), forKey: "homeY") }
         stage.side = Side(rawValue: defaults.string(forKey: "side") ?? "") ?? .right
         stage.onSide = { [weak self] side in self?.defaults.set(side.rawValue, forKey: "side") }
-        // Murmuration: Option+X anywhere. Its flock is the agents in your list (what the FlockAgents window shows).
+        // Murmuration: Option+X anywhere. Its flock is the agents in your list (what the Flockmind window shows).
         stage.flockAgents = { [weak self] in
             guard let self = self else { return [] }
             let now = Date()
@@ -684,7 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let agent = live.first(where: { $0.id == id }) else { return }
         let alert = NSAlert()
         alert.messageText = "Name this chat"
-        alert.informativeText = "This is the name FlockAgents shows on the sign and in the flock."
+        alert.informativeText = "This is the name Flockmind shows on the sign and in the flock."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         field.stringValue = agent.title
         alert.accessoryView = field
@@ -712,8 +712,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Why Perch can't see which chat is open, in plain words, or "" when it can.
     private func accessReason() -> String {
         if !watchScreen || watcher.isAllowed { return "" }
-        if !runsFromApplications { return "FlockAgents is running from Downloads, so your Mac ignores its permission. Fix it moves FlockAgents to Applications." }
-        return "FlockAgents can't see which chat is open yet. Fix it clears the old permission and asks again."
+        if !runsFromApplications { return "Flockmind is running from Downloads, so your Mac ignores its permission. Fix it moves Flockmind to Applications." }
+        return "Flockmind can't see which chat is open yet. Fix it clears the old permission and asks again."
     }
 
     /// The one fix: move to Applications if needed, clear the stale permission, and ask again.
@@ -733,8 +733,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try fm.copyItem(at: Bundle.main.bundleURL, to: target)
             } catch {
                 let alert = NSAlert()
-                alert.messageText = "FlockAgents couldn't move itself"
-                alert.informativeText = "Drag FlockAgents into your Applications folder, then open it from there."
+                alert.messageText = "Flockmind couldn't move itself"
+                alert.informativeText = "Drag Flockmind into your Applications folder, then open it from there."
                 alert.runModal()
                 return
             }
@@ -814,7 +814,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 "homes": homeThemes.map { ["key": $0.key, "name": $0.name, "note": $0.note] },
                 "follow": watchScreen, "access": watcher.isAllowed, "accessWhy": accessReason(),
                 "size": stage.unit == 2 ? "small" : "normal", "shown": !stage.hidden,
-                "version": "FlockAgents 1.1 (build \(updater.build))", "update": updater.status,
+                "version": "Flockmind 1.1 (build \(updater.build))", "update": updater.status,
             ] as [String: Any],
             "birds": ["kinds": kindOrder.map { ["key": $0, "name": allSpecies[$0]?.name ?? $0, "rare": allSpecies[$0]?.rare ?? false] },
                       "eggsEver": eggsEver, "unlocked": phoenixUnlocked] as [String: Any],
@@ -823,10 +823,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// What Perch read from the AI app in front, as text, for checking by eye.
     private func seenReport() -> String {
-        guard let chat = open.first(where: { $0.key == frontKey }) ?? open.first else { return "FlockAgents sees no chat in an AI app right now. Open a chat in Claude or ChatGPT." }
+        guard let chat = open.first(where: { $0.key == frontKey }) ?? open.first else { return "Flockmind sees no chat in an AI app right now. Open a chat in Claude or ChatGPT." }
         var lines = [
             "App: \(chat.app) (\(chat.bundleId))",
-            "Chat name FlockAgents chose: \(chat.title.isEmpty ? "none" : chat.title)",
+            "Chat name Flockmind chose: \(chat.title.isEmpty ? "none" : chat.title)",
             "Looks busy: \(chat.looksBusy ? "yes" : "no")  Stop button: \(chat.hasStop ? "yes" : "no")  Words changing: \(chat.isChanging ? "yes" : "no")",
             "Letters in the box you type in: \(chat.typed)  Each look takes: \(chat.tookMs) ms",
             "Window name: \(chat.windowTitle)",
@@ -979,7 +979,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // ---- Menus: the small bird at the top of the screen, the Dock, and Cmd+Q ----
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let open = NSMenuItem(title: "Open FlockAgents", action: #selector(openCenter), keyEquivalent: "")
+        let open = NSMenuItem(title: "Open Flockmind", action: #selector(openCenter), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
         let shown = NSMenuItem(title: stage.hidden ? "Show the flock" : "Hide the flock", action: #selector(toggleShown), keyEquivalent: "")
@@ -995,11 +995,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let update = NSMenuItem(title: "Check for updates", action: #selector(checkNow), keyEquivalent: "")
         update.target = self
         menu.addItem(update)
-        let version = NSMenuItem(title: "FlockAgents 1.1 (build \(updater.build)) · \(updater.status)", action: nil, keyEquivalent: "")
+        let version = NSMenuItem(title: "Flockmind 1.1 (build \(updater.build)) · \(updater.status)", action: nil, keyEquivalent: "")
         version.isEnabled = false
         menu.addItem(version)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit FlockAgents", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit Flockmind", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
     }
@@ -1024,11 +1024,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        let open = NSMenuItem(title: "Open FlockAgents", action: #selector(openCenter), keyEquivalent: "o")
+        let open = NSMenuItem(title: "Open Flockmind", action: #selector(openCenter), keyEquivalent: "o")
         open.target = self
         appMenu.addItem(open)
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "Quit FlockAgents", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenu.addItem(NSMenuItem(title: "Quit Flockmind", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appItem.submenu = appMenu
         // Without an Edit menu a Mac app can't paste (Cmd+V just beeps), so the key box needs this one.
         let editItem = NSMenuItem()

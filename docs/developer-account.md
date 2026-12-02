@@ -46,4 +46,4 @@ Delete the "Open Anyway" line from the install steps. That's it.
 
 - The build log says what Apple rejected (`notarytool` prints a link to the log).
 - An installed Perch that refuses the new build says "The update isn't signed as Perch" in its menu. That means step 2
-  didn't reach it; it can be fixed by downloading FlockAgents.zip once by hand.
+  didn't reach it; it can be fixed by downloading Flockmind.zip once by hand.

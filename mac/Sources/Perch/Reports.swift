@@ -120,7 +120,7 @@ final class ReportReader {
     func fetch(_ done: @escaping ([Report]?) -> Void) {
         let key = self.key
         if key.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil {
-            status = "The key box has the key's fingerprint, not the key itself. Paste your FlockAgents key there."
+            status = "The key box has the key's fingerprint, not the key itself. Paste your Flockmind key there."
             isLive = false
             done(nil)
             return
@@ -135,7 +135,7 @@ final class ReportReader {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
             var reports: [Report]? = nil
-            var status = "Can't reach FlockAgents right now."
+            var status = "Can't reach Flockmind right now."
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             if code == 401 {
                 status = "This relay doesn't accept your key. Check the address and the key in Cloud chats."

@@ -1,6 +1,6 @@
 import Foundation
 
-// How much of your Claude usage limit is used. Claude Code hands this only to its status line, so FlockAgents can
+// How much of your Claude usage limit is used. Claude Code hands this only to its status line, so Flockmind can
 // stand in as the status line ("Perch --statusline"): it notes the numbers in its own folder, then runs the status line
 // you had before, with the same input, and shows exactly what it showed. With none before, it shows a short usage line.
 //
@@ -36,7 +36,7 @@ enum UsageMeter {
         return url
     }
     static var file: URL { folder.appendingPathComponent("usage.json") }
-    /// The status line you had before FlockAgents stood in for it.
+    /// The status line you had before Flockmind stood in for it.
     static var before: URL { folder.appendingPathComponent("statusline-before.json") }
 
     static func read() -> Usage? {
@@ -91,7 +91,7 @@ enum UsageMeter {
         "\"\(Rename.program)\" --statusline"
     }
 
-    /// Whether Claude Code's status line runs through FlockAgents now.
+    /// Whether Claude Code's status line runs through Flockmind now.
     static var isOn: Bool {
         let settings = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
         guard let data = try? Data(contentsOf: settings), let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],

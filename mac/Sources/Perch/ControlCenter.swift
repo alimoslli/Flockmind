@@ -24,7 +24,7 @@ final class ControlCenter: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             defer: false)
         super.init()
         config.userContentController.add(self, name: "perch")
-        window.title = "FlockAgents"
+        window.title = "Flockmind"
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 420, height: 480)
         window.delegate = self
@@ -36,7 +36,7 @@ final class ControlCenter: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     private func load() {
         guard let url = Bundle.main.url(forResource: "control", withExtension: "html"),
               let page = try? String(contentsOf: url, encoding: .utf8) else {
-            web.loadHTMLString("<body style='font: 15px system-ui; padding: 2rem'>FlockAgents could not find its own page. Download FlockAgents again.</body>", baseURL: nil)
+            web.loadHTMLString("<body style='font: 15px system-ui; padding: 2rem'>Flockmind could not find its own page. Download Flockmind again.</body>", baseURL: nil)
             return
         }
         let head = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>body{margin:0;font:14px system-ui}img{max-width:100%}[hidden]{display:none!important}</style></head><body>"

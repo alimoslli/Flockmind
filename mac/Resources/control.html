@@ -1,4 +1,4 @@
-<title>FlockAgents</title>
+<title>Flockmind</title>
 <style>
 /* Layout: one calm list of your chats, grouped by what needs you; details one click deeper; settings beside it. */
 :root {
@@ -126,7 +126,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
   <header class="top">
     <canvas id="homePic" aria-hidden="true"></canvas>
     <div class="title"><b>My flock</b><span id="summary">Getting ready</span></div>
-    <nav class="tabs" role="tablist" aria-label="FlockAgents">
+    <nav class="tabs" role="tablist" aria-label="Flockmind">
       <button type="button" role="tab" data-tab="flock" aria-selected="true">Flock</button>
       <button type="button" role="tab" data-tab="play" aria-selected="false">Play</button>
       <button type="button" role="tab" data-tab="settings" aria-selected="false">Settings</button>
@@ -607,7 +607,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
   // ---- Notes at the top: only when something needs fixing ----
   function drawNotes() {
     const st = S.settings, out = [];
-    if (st.follow && !st.access && !S.welcome) out.push(`<div class="note warn"><p><b>FlockAgents can't see which chat you're in.</b> ${esc(st.accessWhy || '')}</p><button type="button" class="btn" data-act="fixAccess">Fix it</button></div>`);
+    if (st.follow && !st.access && !S.welcome) out.push(`<div class="note warn"><p><b>Flockmind can't see which chat you're in.</b> ${esc(st.accessWhy || '')}</p><button type="button" class="btn" data-act="fixAccess">Fix it</button></div>`);
     $('#notes').innerHTML = out.join('');
   }
 
@@ -642,13 +642,13 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
     if (step === 0) body = `<div><h1>Meet your flock</h1><p class="lead">Every AI chat you have gets its own bird. They live in a little home on the edge of your screen.</p></div>
       <ul class="facts">
         <li>${svg('cardinal', 'working')}<div><b>Working birds sit on the perch</b>Point at one to see what its chat is doing.</div></li>
-        <li>${svg('duck', 'needs')}<div><b>A bird flies to you when a chat needs you</b>Tap it and FlockAgents takes you straight to that chat.</div></li>
+        <li>${svg('duck', 'needs')}<div><b>A bird flies to you when a chat needs you</b>Tap it and Flockmind takes you straight to that chat.</div></li>
         <li>${svg('chicken', 'done')}<div><b>Finished tasks are eggs</b>They fly into the home. Hatch your 100th for the rarest bird.</div></li>
       </ul>
       <div><b>Pick a home</b><div class="homes" style="margin-top:8px">${S.settings.homes.map(h => `<button type="button" data-home="${h.key}" aria-pressed="${S.settings.home === h.key}" title="${esc(h.note)}"><canvas data-pic="${h.key}"></canvas>${esc(h.name.split(' ')[0])}</button>`).join('')}</div></div>`;
-    if (step === 1) body = `<div><h1>Connect your AI</h1><p class="lead">FlockAgents only reads what each app says it is doing: never your messages, code or files.</p></div>${conns()}
+    if (step === 1) body = `<div><h1>Connect your AI</h1><p class="lead">Flockmind only reads what each app says it is doing: never your messages, code or files.</p></div>${conns()}
       <details><summary class="linkish">Use Claude Code in the cloud too?</summary>${cloudBox()}</details>`;
-    if (step === 2) body = `<div><h1>Know which chat you're in</h1><p class="lead">So the bird of the chat you have open can sit with you, FlockAgents needs your Mac's Accessibility permission. It only reads the open chat's address. Optional.</p></div>
+    if (step === 2) body = `<div><h1>Know which chat you're in</h1><p class="lead">So the bird of the chat you have open can sit with you, Flockmind needs your Mac's Accessibility permission. It only reads the open chat's address. Optional.</p></div>
       <div class="conn"><div><b>${S.settings.access ? 'Allowed' : 'Not allowed yet'}</b><span>${esc(S.settings.accessWhy || 'You can change this later in Settings.')}</span></div>${S.settings.access ? '<span class="pill ok"><i></i>Done</span>' : '<button type="button" class="btn primary" data-act="fixAccess">Allow</button>'}</div>`;
     const next = step < 2 ? `<button type="button" class="btn primary" data-wstep="${step + 1}">Next</button>` : `<button type="button" class="btn primary" data-act="welcomeDone">Start</button>`;
     box.innerHTML = `${dots}${body}<div class="wnav">${step > 0 ? `<button type="button" class="linkish" data-wstep="${step - 1}">Back</button>` : '<span></span>'}${next}</div>`;
@@ -666,9 +666,9 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
       ? `${setRow('Cloud chats', `${esc(st.live)} From ${esc((st.relay || '').replace(/^https?:\/\//, '') || 'your relay')}.`, '<span class="pill ok"><i></i>Connected</span>')}
          <details class="set"><summary class="linkish">Set up cloud chats on a different relay</summary>${cloudBox()}<div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="Key saved. Paste a new one to change it"><button type="button" class="btn" data-act="saveKey">Save</button></div></details>`
       : `<details class="set"${st.hasKey ? ' open' : ''}><summary><b>Cloud chats</b> <span class="pill${st.hasKey ? ' off' : ''}"><i></i>${st.hasKey ? 'Not getting reports' : 'Optional'}</span></summary>${st.hasKey ? `<span class="hint">${esc(st.live)} Asking ${esc((st.relay || '').replace(/^https?:\/\//, '') || 'no address yet')}.</span>` : ''}${cloudBox()}
-         <div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="${st.hasKey ? 'Key saved. Paste a new one to change it' : 'Your FlockAgents key (FlockAgents makes one for you)'}"><button type="button" class="btn" data-act="saveKey">Save</button><button type="button" class="btn" data-act="pasteKey">Paste</button></div></details>`;
+         <div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="${st.hasKey ? 'Key saved. Paste a new one to change it' : 'Your Flockmind key (Flockmind makes one for you)'}"><button type="button" class="btn" data-act="saveKey">Save</button><button type="button" class="btn" data-act="pasteKey">Paste</button></div></details>`;
     $('#settings').innerHTML = `<div class="pane"><div class="groups">
-      <section class="group-card"><h3>Your AI</h3><div class="set"><span class="hint">The apps that tell FlockAgents what they're doing.</span>${conns()}</div>${cloud}</section>
+      <section class="group-card"><h3>Your AI</h3><div class="set"><span class="hint">The apps that tell Flockmind what they're doing.</span>${conns()}</div>${cloud}</section>
       <section class="group-card"><h3>Your home</h3>
         <div class="set"><b>Home</b><div class="homes">${st.homes.map(h => `<button type="button" data-home="${h.key}" aria-pressed="${st.home === h.key}" title="${esc(h.note)}"><canvas data-pic="${h.key}"></canvas>${esc(h.name.split(' ')[0])}</button>`).join('')}</div></div>
         ${setRow('Side of the screen', 'You can also drag the house across.', seg('side', st.side, [['left', 'Left'], ['right', 'Right']]))}
