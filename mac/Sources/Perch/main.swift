@@ -525,15 +525,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // ---- Updates ----
     /// Installs a newer Perch when there is one, at a quiet moment: when no chat needs you.
-    private func checkForUpdate(then: ((String) -> Void)? = nil) {
+    private func checkForUpdate(now: Bool = false, then: ((String) -> Void)? = nil) {
         updater.check(ready: { [weak self] in
             guard let self = self else { return false }
             return !self.live.contains { $0.state == .needsYou }
-        }, done: { [weak self] words in then?(words); self?.pushCenter() })
+        }, now: now, done: { [weak self] words in then?(words); self?.pushCenter() })
     }
 
     @objc private func checkNow() {
-        checkForUpdate { words in
+        checkForUpdate(now: true) { words in
             let alert = NSAlert()
             alert.messageText = words
             alert.runModal()

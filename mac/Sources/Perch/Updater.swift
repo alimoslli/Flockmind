@@ -17,6 +17,8 @@ final class Updater {
         return id.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil ? id : ""
     }
     private var busy = false
+    /// You pressed Check now: install as soon as it's ready, without waiting for a quiet moment.
+    private var asked = false
 
     /// What the last check found, in plain words.
     private(set) var status = "Not checked yet."
@@ -32,8 +34,10 @@ final class Updater {
 
     /// Looks for a newer build and, when there is one, installs it and reopens Perch.
     /// `ready` is asked just before the swap, so an update never lands while a card is on screen.
-    func check(ready: @escaping () -> Bool = { true }, done: ((String) -> Void)? = nil) {
-        guard !busy else { return }
+    func check(ready: @escaping () -> Bool = { true }, now: Bool = false, done: ((String) -> Void)? = nil) {
+        if now { asked = true }
+        // Already on it (downloading, or holding the update for a quiet moment): say so, and if you asked, go now.
+        guard !busy else { done?(asked ? "Installing the update now." : status); return }
         guard canUpdate else { finish("Updates start once Perch is in Applications.", done); return }
         busy = true
         var request = URLRequest(url: latest)
@@ -93,7 +97,8 @@ final class Updater {
     }
 
     private func whenReady(_ ready: @escaping () -> Bool, then: @escaping () -> Void) {
-        if ready() { then(); return }
+        if asked || ready() { then(); return }
+        status = "A new Perch is ready. It installs when no chat needs you, or press Check now."
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.whenReady(ready, then: then) }
     }
 
@@ -122,6 +127,7 @@ final class Updater {
     private func finish(_ words: String, _ done: ((String) -> Void)?) {
         DispatchQueue.main.async {
             self.busy = false
+            self.asked = false
             self.status = words
             done?(words)
         }

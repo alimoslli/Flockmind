@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs'
 
 const STATUS = {
   SESSION_STATUS_BUCKET_WORKING: 'working',
-  SESSION_STATUS_BUCKET_BLOCKED: 'waiting',
+  // Claude's "blocked" tag can be a day old; older Perch builds treated it as "needs you" and held updates for it.
+  SESSION_STATUS_BUCKET_BLOCKED: 'idle',
   SESSION_STATUS_BUCKET_REVIEW_READY: 'done',
   SESSION_STATUS_BUCKET_COMPLETED: 'idle',
   SESSION_STATUS_BUCKET_FAILED: 'idle',
