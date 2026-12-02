@@ -36,6 +36,8 @@ export function roster(record) {
   return chatsIn(record)
     .filter(s => s && typeof s.id === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(s.id))
     .filter(s => s.session_status !== 'SESSION_STATUS_ARCHIVED')
+    // The sync's own chat isn't one of yours to watch.
+    .filter(s => s.title !== 'Perch sync')
     .map(s => {
       const status = STATUS[s.status_bucket] ?? 'idle'
       return {

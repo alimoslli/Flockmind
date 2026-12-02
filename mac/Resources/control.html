@@ -353,7 +353,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   // ---- Notes at the top: only when something needs fixing ----
   function drawNotes() {
     const st = S.settings, out = [];
-    if (st.follow && !st.access) out.push(`<div class="note warn"><p><b>Perch can't see which chat you're in.</b> ${esc(st.accessWhy || '')}</p><button type="button" class="btn" data-act="fixAccess">Fix it</button></div>`);
+    if (st.follow && !st.access && !S.welcome) out.push(`<div class="note warn"><p><b>Perch can't see which chat you're in.</b> ${esc(st.accessWhy || '')}</p><button type="button" class="btn" data-act="fixAccess">Fix it</button></div>`);
     $('#notes').innerHTML = out.join('');
   }
 
