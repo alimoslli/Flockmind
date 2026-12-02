@@ -704,7 +704,9 @@ final class FlyerView: NSView {
 }
 
 /// A see-through window that stays on top of everything, on every desktop, without taking focus.
-private func overlayPanel(size: NSSize) -> NSPanel {
+/// A see-through window over everything that stays up while another app is in front (an NSPanel hides itself then
+/// unless told not to, and Flockmind is rarely the app in front). Every window the birds use is made here.
+func overlayPanel(size: NSSize) -> NSPanel {
     let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.isOpaque = false
     panel.backgroundColor = .clear

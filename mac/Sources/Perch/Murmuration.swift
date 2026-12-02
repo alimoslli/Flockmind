@@ -64,14 +64,9 @@ final class Murmuration {
     var onHome: (() -> Void)?
 
     init() {
-        panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = .statusBar
+        panel = overlayPanel(size: .zero)
+        panel.level = .statusBar // over the menu bar and the Dock, as before (a floating panel sits under them)
         panel.ignoresMouseEvents = true
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         let view = NSView()
         view.wantsLayer = true
         view.layer = root
@@ -260,14 +255,9 @@ final class Dance {
     var onChirp: ((String) -> Void)?
 
     init() {
-        panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = .statusBar
+        panel = overlayPanel(size: .zero)
+        panel.level = .statusBar // over the menu bar and the Dock, as before (a floating panel sits under them)
         panel.ignoresMouseEvents = true
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.contentView = view
     }
 
