@@ -377,6 +377,7 @@ final class Stage {
         home.frame = NSRect(origin: .zero, size: size)
         home.window?.invalidateCursorRects(for: home)
         homePanel.orderFrontRegardless()
+        for f in flyers.values { f.panel.orderFrontRegardless() }
     }
 
     /// Hands the stage what to show now.
@@ -392,6 +393,8 @@ final class Stage {
         for bird in needy + (you.map { [$0] } ?? []) {
             if let f = flyers[bird.id] { f.view.bird = bird; f.view.asking = asking.contains(bird.id) && bird.needs }
             else { makeFlyer(bird) }
+            // A bird that follows your cursor lets every click through, so it never gets in your way.
+            flyers[bird.id]?.panel.ignoresMouseEvents = mode == .cursor && !bird.needs
         }
     }
 
