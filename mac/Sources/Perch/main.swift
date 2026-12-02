@@ -106,6 +106,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.pushCenter()
         }
         stage.onEdgeMoved = { [weak self] y in self?.defaults.set(Double(y), forKey: "homeY") }
+        stage.side = Side(rawValue: defaults.string(forKey: "side") ?? "") ?? .right
+        stage.onSide = { [weak self] side in self?.defaults.set(side.rawValue, forKey: "side") }
+        stage.nestItems = { [weak self] in
+            guard let self = self else { return [] }
+            return self.doneLog.reversed().map { (kind: $0.kind, text: Plain.done($0.text), at: $0.at) }
+        }
         stage.onLength = { [weak self] length in self?.defaults.set(Double(length), forKey: "perchLength"); self?.refreshBird() }
         stage.apply()
         center.onMessage = { [weak self] message in self?.handle(message) }
@@ -411,10 +417,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lastEggs[agent.id] = agent.eggs
             // A new egg: it flies into the home, and the finished task joins today's list.
             if let before = before, agent.eggs > before {
-                let what = lastTask[agent.id] ?? (agent.step.isEmpty ? "Finished a task" : agent.step)
+                // What got done, said in plain words.
+                let raw = lastTask[agent.id] ?? agent.step
+                let said = Plain.done(raw)
+                let what = said.isEmpty || raw == "A helper finished" || raw == "Finished a task" ? (raw == "A helper finished" ? "A helper finished its job" : "Finished a task") : said
                 for _ in 0..<min(agent.eggs - before, 5) {
                     doneLog.append(DoneItem(id: agent.id, name: agent.title, kind: kind(of: agent.id), text: what, at: now))
-                    stage.layEgg(from: agent.id)
+                    stage.layEgg(from: agent.id, kind: kind(of: agent.id))
                 }
                 defaults.set(defaults.integer(forKey: "eggsEver") + agent.eggs - before, forKey: "eggsEver")
                 saveDone()
@@ -485,11 +494,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .working:
             let habits: [Mood] = [.working, .working, .peck, .working, .hum]
             mood = habits[Int(now.timeIntervalSinceReferenceDate / 2.6) % habits.count]
-            let doing = !agent.task.isEmpty ? agent.task : (agent.step.isEmpty ? "Working" : agent.step)
+            let doing = !agent.task.isEmpty ? Plain.say(agent.task, max: 44) : (agent.step.isEmpty ? "Working" : Plain.say(agent.step, max: 44))
             line = minutes >= 1 ? "\(doing) · \(minutes) min" : doing
         case .thinking:
             mood = .thinking
-            line = agent.task.isEmpty ? "Thinking" : "\(agent.task) · thinking"
+            line = agent.task.isEmpty ? "Thinking" : "\(Plain.say(agent.task, max: 40)) · thinking"
         case .finished:
             mood = now.timeIntervalSince(agent.lastActive) < 20 ? .done : .waiting
             line = "Your turn"
@@ -650,7 +659,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return ["id": agent.id, "name": agent.title, "kind": bird.kind, "mood": self.moodName(agent.state), "line": line,
                     "cls": agent.state == .needsYou ? "needs" : (agent.state == .working || agent.state == .thinking ? "working" : ""),
                     "meta": meta.joined(separator: " · "),
-                    "done": mine.reversed().map { ["text": $0.text, "at": self.stamps.string(from: $0.at)] }]
+                    "done": mine.reversed().map { ["text": Plain.done($0.text), "at": self.stamps.string(from: $0.at)] }]
         }
         var groups: [[String: Any]] = []
         if !needy.isEmpty { groups.append(["title": "Needs you", "rows": needy.map(row)]) }

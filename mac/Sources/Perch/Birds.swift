@@ -324,8 +324,8 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
     default: break
     }
 
-    // Helpers out on a side job: each one a small copy of this bird.
-    let kids = min(max(helpers, 0), 2)
+    // Helpers out on a side job: each one a small copy of this bird (up to four).
+    let kids = min(max(helpers, 0), 4)
     for i in 0..<kids {
         let lift: CGFloat = (tick / 2 + i) % 4 == 1 ? -1 : 0
         let small = scene.moved(CGFloat(23 + i * 9), 18 + lift, scale: 0.5)
@@ -401,4 +401,30 @@ func appIcon() -> NSImage {
         drawEyes(p, s, .open, glance: 0)
         return true
     }
+}
+
+/// A helper chick on the perch: a half-size copy of the bird, its top-left at (x, y) in points (16 x 20 at unit 2).
+func drawChick(_ ctx: CGContext, kind: String, x: CGFloat, y: CGFloat, unit: CGFloat, hop: Bool, flip: Bool = false) {
+    guard let s = species(kind) else { return }
+    ctx.saveGState()
+    ctx.setShouldAntialias(false)
+    ctx.translateBy(x: x, y: y - (hop ? unit : 0))
+    if flip { ctx.translateBy(x: 8 * unit, y: 0); ctx.scaleBy(x: -1, y: 1) }
+    let p = Painter(ctx: ctx, unit: unit).moved(0, 0, scale: 0.5)
+    drawBody(p, s, rows: 0..<20)
+    drawEyes(p, s, .open, glance: 0)
+    ctx.restoreGState()
+}
+
+/// A small egg for the nest, its top-left at (x, y) in points (6 x 7).
+func drawNestEgg(_ ctx: CGContext, x: CGFloat, y: CGFloat, tint: NSColor? = nil) {
+    let ink = hexColor("#2a2433"), shell = tint ?? hexColor("#fbf1dc")
+    ctx.setFillColor(ink.cgColor)
+    ctx.fill(CGRect(x: x + 2, y: y, width: 2, height: 1))
+    ctx.fill(CGRect(x: x + 1, y: y + 1, width: 1, height: 1)); ctx.fill(CGRect(x: x + 4, y: y + 1, width: 1, height: 1))
+    ctx.fill(CGRect(x: x, y: y + 2, width: 1, height: 4)); ctx.fill(CGRect(x: x + 5, y: y + 2, width: 1, height: 4))
+    ctx.setFillColor(shell.cgColor)
+    ctx.fill(CGRect(x: x + 2, y: y + 1, width: 2, height: 1)); ctx.fill(CGRect(x: x + 1, y: y + 2, width: 4, height: 5))
+    ctx.setFillColor(NSColor.white.cgColor)
+    ctx.fill(CGRect(x: x + 1, y: y + 2, width: 1, height: 2))
 }

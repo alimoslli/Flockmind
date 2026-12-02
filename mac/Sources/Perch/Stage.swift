@@ -24,9 +24,11 @@ struct StageBird {
 
 /// Where the bird of the chat you're in lives.
 enum BirdMode: String, CaseIterable {
-    case box, cursor, fly, drop
+    /// By the chat box; following the cursor; on the perch taking a lap now and then; where you dropped it; or staying
+    /// home on the perch with everyone else.
+    case box, cursor, fly, drop, home
     var title: String {
-        switch self { case .box: return "Chat box"; case .cursor: return "Cursor"; case .fly: return "Flies"; case .drop: return "Dropped" }
+        switch self { case .box: return "Chat box"; case .cursor: return "Cursor"; case .fly: return "Takes laps"; case .drop: return "Dropped"; case .home: return "Stays home" }
     }
 }
 
@@ -100,7 +102,11 @@ func drawBird(_ ctx: CGContext, kind: String, mood: Mood, tick: Int, x: CGFloat,
     ctx.restoreGState()
 }
 
-// ---- The home, its perch, and the birds sitting on it ----
+// ---- The home, its perch, its nest, and the birds sitting on it ----
+
+/// Which edge of the screen the home holds on to. On the left everything is mirrored: the house on the left, the
+/// perch reaching right.
+enum Side: String { case right, left }
 
 final class HomeView: NSView {
     var theme = homeThemes[0] { didSet { needsDisplay = true } }
@@ -108,63 +114,150 @@ final class HomeView: NSView {
     var extra = 0
     var state = HomeState()
     var perchLength: CGFloat = 170
+    var side: Side = .right { didSet { needsDisplay = true } }
     var tick = 0
+    /// Birds away on a trip to the nest (not drawn on the perch meanwhile).
+    var away = Set<String>()
+    /// Eggs still on their way to the nest (the nest shows them when they land).
+    var eggsInFlight = 0
     var onHouse: (() -> Void)?
+    var onNest: (() -> Void)?
     var onBird: ((String) -> Void)?
     var onLength: ((CGFloat) -> Void)?
     var onMoved: ((CGFloat) -> Void)?
+    /// You let go of the house after dragging it; where (on the screen), so the home can change sides.
+    var onDropped: ((CGPoint) -> Void)?
 
-    static let leftRoom: CGFloat = 120
-    static let height: CGFloat = 176
-    static func width(perch: CGFloat) -> CGFloat { leftRoom + perch + houseWidth }
+    static let sideRoom: CGFloat = 120
+    /// Room for the bubbles above, the house, and the nest hanging under it.
+    static let height: CGFloat = 220
+    static let below: CGFloat = 48
+    static func width(perch: CGFloat) -> CGFloat { sideRoom + perch + houseWidth }
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private var houseRect: CGRect { CGRect(x: bounds.width - houseWidth, y: bounds.height - houseHeight - 6, width: houseWidth, height: houseHeight) }
+    private var left: Bool { side == .left }
+    var houseRect: CGRect { CGRect(x: left ? 0 : bounds.width - houseWidth, y: bounds.height - houseHeight - HomeView.below, width: houseWidth, height: houseHeight) }
     private var perchY: CGFloat { houseRect.minY + perchDrop }
-    private var tipX: CGFloat { houseRect.minX - perchLength }
+    /// The perch's free end.
+    private var tipX: CGFloat { left ? houseRect.maxX + perchLength : houseRect.minX - perchLength }
     private var room: CGFloat { (perchLength - 14) / CGFloat(max(1, perched.count)) }
     private func birdRect(_ slot: Int) -> CGRect {
-        let center = houseRect.minX - 4 - room * (CGFloat(slot) + 0.5)
+        let offset = 4 + room * (CGFloat(slot) + 0.5)
+        let center = left ? houseRect.maxX + offset : houseRect.minX - offset
         return CGRect(x: (center - 16).rounded(), y: perchY - 40 + 1, width: 32, height: 40)
     }
-    /// Where a bird on the perch is, in this view, for an egg's flight.
+    /// Where a bird on the perch is, in this view.
     func birdCenter(_ id: String) -> CGPoint? {
         guard let i = perched.firstIndex(where: { $0.id == id }) else { return nil }
         let r = birdRect(i)
         return CGPoint(x: r.midX, y: r.midY)
     }
+    /// Where a bird stands on the perch (its feet), in this view.
+    func birdFeet(_ id: String) -> CGPoint? {
+        guard let i = perched.firstIndex(where: { $0.id == id }) else { return nil }
+        let r = birdRect(i)
+        return CGPoint(x: r.midX, y: r.maxY)
+    }
     var doorPoint: CGPoint { let d = houseDoor(theme); return CGPoint(x: houseRect.minX + d.x, y: houseRect.minY + d.y) }
+
+    /// The nest hangs on a short rope under the house.
+    var nestRect: CGRect { CGRect(x: (houseRect.midX - 21).rounded(), y: houseRect.maxY + 12, width: 42, height: 14) }
+    /// Just above the nest: where a bird hovers to lay its egg.
+    var nestTop: CGPoint { CGPoint(x: nestRect.midX, y: nestRect.minY - 2) }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
         ctx.setShouldAntialias(false)
-        drawPerch(ctx, x: tipX, y: perchY, length: perchLength, theme: theme)
+        if left {
+            // The perch mirrored: its knob at the free end on the right.
+            ctx.saveGState()
+            ctx.translateBy(x: tipX, y: 0)
+            ctx.scaleBy(x: -1, y: 1)
+            drawPerch(ctx, x: 0, y: perchY, length: perchLength, theme: theme)
+            ctx.restoreGState()
+        } else {
+            drawPerch(ctx, x: tipX, y: perchY, length: perchLength, theme: theme)
+        }
+        drawNest(ctx)
         drawHouse(ctx, x: houseRect.minX, y: houseRect.minY, theme: theme, state: state)
-        for (i, bird) in perched.enumerated() {
+        for (i, bird) in perched.enumerated() where !away.contains(bird.id) {
             let r = birdRect(i)
-            drawBird(ctx, kind: bird.kind, mood: bird.mood, tick: tick + i * 3, x: r.minX, y: r.minY, unit: 2)
+            drawBird(ctx, kind: bird.kind, mood: bird.mood, tick: tick + i * 3, x: r.minX, y: r.minY, unit: 2, flip: left)
+            // Its helpers sit beside it on the perch, on the side away from the house: as many as fit, then "+N".
+            if bird.helpers > 0 {
+                let fit = max(0, min(4, Int((room - 34) / 17)))
+                let drawn = min(bird.helpers, fit)
+                for k in 0..<drawn {
+                    let cx = left ? r.maxX + 1 + CGFloat(k) * 17 : r.minX - 17 - CGFloat(k) * 17
+                    drawChick(ctx, kind: bird.kind, x: cx, y: perchY - 19, unit: 2, hop: (tick / 2 + k) % 4 == 1, flip: left)
+                }
+                if bird.helpers > drawn {
+                    ctx.setShouldAntialias(true)
+                    let x = left ? r.maxX + 2 + CGFloat(drawn) * 17 : r.minX - 22 - CGFloat(drawn) * 17
+                    chip("+\(bird.helpers - drawn)", at: CGPoint(x: x, y: perchY - 16))
+                    ctx.setShouldAntialias(false)
+                }
+            }
         }
         ctx.setShouldAntialias(true)
         // Bubbles: neighbours take turns low and high so each has room without covering another.
-        for (i, bird) in perched.enumerated() {
+        // Two-line bubbles are up to 34 points tall, so the high ones sit 38 points up and never touch the low ones.
+        for (i, bird) in perched.enumerated() where !away.contains(bird.id) {
             let r = birdRect(i)
-            // Two-line bubbles are up to 34 points tall, so the high ones sit 38 points up and never touch the low ones.
             let lift: CGFloat = perched.count > 1 && i % 2 == 1 ? 38 : 0
             drawBubble(name: nil, line: bird.line, kind: bird.kind, centerX: r.midX, bottom: r.minY - 6 - lift, maxWidth: max(96, min(170, room * 2 - 12)), tail: 6 + lift, in: bounds)
         }
-        if extra > 0 { chip("+\(extra)", at: CGPoint(x: tipX + 2, y: perchY - 22)) }
-        // How many tasks got done today, under the house.
+        if extra > 0 { chip("+\(extra)", at: CGPoint(x: left ? tipX - 22 : tipX + 2, y: perchY - 22)) }
+        // How many tasks got done today, under the nest.
         let done = "\(state.eggs) done"
         let font = NSFont.systemFont(ofSize: 10.5, weight: .bold)
         let w = ceil((done as NSString).size(withAttributes: [.font: font]).width) + 14
-        let badge = CGRect(x: houseRect.midX - w / 2, y: houseRect.maxY - 9, width: w, height: 16)
+        let badge = CGRect(x: nestRect.midX - w / 2, y: nestRect.maxY + 3, width: w, height: 16)
         hexColor("#2a2433").setFill()
         NSBezierPath(roundedRect: badge, xRadius: 8, yRadius: 8).fill()
         (done as NSString).draw(at: CGPoint(x: badge.minX + 7, y: badge.minY + 1.5), withAttributes: [.font: font, .foregroundColor: hexColor("#fff7e6")])
+    }
+
+    /// The nest: a rope from the house, a woven twig cup, and today's eggs peeking over its rim.
+    private func drawNest(_ ctx: CGContext) {
+        let n = nestRect
+        let ink = hexColor("#2a2433"), rope = hexColor("#c9b48a"), twigA = hexColor("#8a5a2b"), twigB = hexColor("#a8733c"), twigC = hexColor("#6b4423"), light = hexColor("#c99a5e")
+        // Rope, from the house's floor to the nest's rim.
+        ctx.setFillColor(ink.cgColor)
+        ctx.fill(CGRect(x: n.midX - 1, y: houseRect.maxY - 2, width: 3, height: n.minY - houseRect.maxY + 4))
+        ctx.setFillColor(rope.cgColor)
+        ctx.fill(CGRect(x: n.midX, y: houseRect.maxY - 2, width: 1, height: n.minY - houseRect.maxY + 4))
+        // Eggs first, so the rim covers their bottoms.
+        let count = max(0, state.eggs - eggsInFlight)
+        let drawn = min(count, 5)
+        let startX = n.midX - CGFloat(drawn) * 3.5
+        for i in 0..<drawn {
+            let bump: CGFloat = i % 2 == 0 ? 0 : 1
+            drawNestEgg(ctx, x: (startX + CGFloat(i) * 7).rounded(), y: n.minY - 4 + bump)
+        }
+        // The cup: an outlined bowl, rows of twigs in three browns.
+        let rows: [(inset: CGFloat, color: NSColor)] = [(0, twigB), (1, twigA), (2, twigB), (3, twigC), (5, twigA)]
+        for (y, row) in rows.enumerated() {
+            let r = CGRect(x: n.minX + row.inset, y: n.minY + 2 + CGFloat(y) * 2, width: n.width - row.inset * 2, height: 2)
+            ctx.setFillColor(ink.cgColor)
+            ctx.fill(r.insetBy(dx: -1, dy: 0))
+            ctx.setFillColor(row.color.cgColor)
+            ctx.fill(r.insetBy(dx: 0.5, dy: 0.5))
+            // Woven flecks.
+            ctx.setFillColor(light.cgColor)
+            var x = r.minX + CGFloat((y * 3) % 5) + 1
+            while x < r.maxX - 2 { ctx.fill(CGRect(x: x, y: r.minY + 0.5, width: 2, height: 1)); x += 6 }
+        }
+        ctx.setFillColor(ink.cgColor)
+        ctx.fill(CGRect(x: n.minX + 5, y: n.minY + 12, width: n.width - 10, height: 1))
+        // Twig ends poking out of the rim.
+        ctx.setFillColor(twigC.cgColor)
+        ctx.fill(CGRect(x: n.minX - 3, y: n.minY + 1, width: 3, height: 1))
+        ctx.fill(CGRect(x: n.maxX, y: n.minY + 3, width: 3, height: 1))
     }
 
     private func chip(_ text: String, at p: CGPoint) {
@@ -176,15 +269,17 @@ final class HomeView: NSView {
         (text as NSString).draw(at: CGPoint(x: r.minX + 5, y: r.minY + 1), withAttributes: [.font: font, .foregroundColor: hexColor("#fff7e6")])
     }
 
-    // Drag the perch's tip to size it; drag the house up or down the edge; click the house or a bird.
+    // Drag the perch's tip to size it; drag the house anywhere (up and down, or across to the other side);
+    // click the house, the nest or a bird.
     private enum Drag { case tip(startX: CGFloat, startLength: CGFloat), house(startY: CGFloat, startOrigin: CGFloat) }
     private var drag: Drag?
     private var moved = false
+    private var tipGrab: CGRect { CGRect(x: tipX - 10, y: perchY - 8, width: 20, height: 24) }
 
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         moved = false
-        if CGRect(x: tipX - 8, y: perchY - 8, width: 20, height: 24).contains(p) {
+        if tipGrab.contains(p) {
             drag = .tip(startX: NSEvent.mouseLocation.x, startLength: perchLength)
         } else if houseRect.contains(p) {
             drag = .house(startY: NSEvent.mouseLocation.y, startOrigin: window?.frame.minY ?? 0)
@@ -197,7 +292,8 @@ final class HomeView: NSView {
         switch d {
         case let .tip(startX, startLength):
             moved = true
-            onLength?(max(90, min(220, startLength + (startX - now.x))))
+            let pulled = left ? now.x - startX : startX - now.x
+            onLength?(max(90, min(220, startLength + pulled)))
         case let .house(startY, startOrigin):
             if abs(now.y - startY) > 4 { moved = true }
             if moved { onMoved?(startOrigin + now.y - startY) }
@@ -206,14 +302,19 @@ final class HomeView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         defer { drag = nil }
-        if moved { return }
+        if moved {
+            if case .house = drag { onDropped?(NSEvent.mouseLocation) }
+            return
+        }
         let p = convert(event.locationInWindow, from: nil)
         if houseRect.contains(p) { onHouse?(); return }
+        if nestRect.insetBy(dx: -6, dy: -8).contains(p) { onNest?(); return }
         for i in perched.indices where birdRect(i).insetBy(dx: -4, dy: -4).contains(p) { onBird?(perched[i].id); return }
     }
 
     override func resetCursorRects() {
-        addCursorRect(CGRect(x: tipX - 8, y: perchY - 8, width: 20, height: 24), cursor: .resizeLeftRight)
+        addCursorRect(tipGrab, cursor: .resizeLeftRight)
+        addCursorRect(nestRect.insetBy(dx: -6, dy: -8), cursor: .pointingHand)
     }
 }
 
@@ -334,33 +435,39 @@ final class Stage {
     private let homePanel: NSPanel
     let home = HomeView(frame: .zero)
     private var flyers: [String: (panel: NSPanel, view: FlyerView, at: CGPoint)] = [:]
-    private var eggs: [(panel: NSPanel, from: CGPoint, to: CGPoint, start: Date)] = []
     private var animTick = 0
     private var frameCount = 0
 
     var hidden = false { didSet { apply() } }
-    var mode: BirdMode = .box
+    var mode: BirdMode = .box { didSet { if mode != .fly { lap = nil } } }
     var dropPoint: CGPoint?
     var unit: CGFloat = 3 { didSet { for f in flyers.values { f.view.unit = unit; f.view.needsDisplay = true } } }
-    /// How far down the screen's right edge the home sits (its window's bottom), once you have moved it.
+    /// How far down the screen's edge the home sits (its window's bottom), once you have moved it.
     var edgeY: CGFloat? { didSet { apply() } }
+    /// Which edge the home holds on to.
+    var side: Side = .right { didSet { home.side = side; apply() } }
     /// The front AI app's window, in screen points, so the bird can sit by its chat box.
     var chatWindow: CGRect?
     var onHouse: (() -> Void)?
     var onOpen: ((String) -> Void)?
     var onDropped: ((CGPoint) -> Void)?
     var onEdgeMoved: ((CGFloat) -> Void)?
+    var onSide: ((Side) -> Void)?
     var onLength: ((CGFloat) -> Void)?
+    /// What the nest lists when you tap it: today's finished tasks, newest first.
+    var nestItems: () -> [(kind: String, text: String, at: Date)] = { [] }
 
     private var you: StageBird?
     private var needy: [StageBird] = []
     private var asking = Set<String>()
+    private var basePerched: [StageBird] = []
 
     init() {
         homePanel = overlayPanel(size: NSSize(width: HomeView.width(perch: 170), height: HomeView.height))
         homePanel.contentView = home
         home.onHouse = { [weak self] in self?.onHouse?() }
         home.onBird = { [weak self] id in self?.onOpen?(id) }
+        home.onNest = { [weak self] in self?.toggleNestList() }
         home.onLength = { [weak self] length in
             guard let self = self else { return }
             self.home.perchLength = length
@@ -368,13 +475,20 @@ final class Stage {
             self.apply()
         }
         home.onMoved = { [weak self] y in self?.edgeY = y; self?.onEdgeMoved?(y) }
+        home.onDropped = { [weak self] point in
+            // Let go on the other half of the screen: the home moves to that side.
+            guard let self = self, let screen = NSScreen.main else { return }
+            let wanted: Side = point.x < screen.visibleFrame.midX ? .left : .right
+            if wanted != self.side { self.side = wanted; self.onSide?(wanted) }
+        }
         apply()
     }
 
-    /// Lays the home out on the right edge of the main screen.
+    /// Lays the home out on its edge of the main screen.
     func apply() {
         if hidden {
             homePanel.orderOut(nil)
+            nestPanel?.orderOut(nil)
             for f in flyers.values { f.panel.orderOut(nil) }
             return
         }
@@ -383,7 +497,8 @@ final class Stage {
         let size = NSSize(width: HomeView.width(perch: home.perchLength), height: HomeView.height)
         let wanted = edgeY ?? (area.maxY - size.height - area.height * 0.2)
         let y = min(max(wanted, area.minY), area.maxY - size.height)
-        homePanel.setFrame(NSRect(x: area.maxX - size.width, y: y, width: size.width, height: size.height), display: true)
+        let x = side == .left ? area.minX : area.maxX - size.width
+        homePanel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
         home.frame = NSRect(origin: .zero, size: size)
         home.window?.invalidateCursorRects(for: home)
         homePanel.orderFrontRegardless()
@@ -392,20 +507,69 @@ final class Stage {
 
     /// Hands the stage what to show now.
     func show(perched: [StageBird], extra: Int, you: StageBird?, needy: [StageBird], state: HomeState) {
-        home.perched = perched
+        basePerched = perched
         home.extra = extra
         home.state = state
         self.you = you
         self.needy = needy
+        layoutPerch()
         var wanted = Set(needy.map { $0.id })
-        if let you = you { wanted.insert(you.id) }
+        if let you = you, !youIsPerched { wanted.insert(you.id) }
         for (id, f) in flyers where !wanted.contains(id) { f.panel.orderOut(nil); flyers[id] = nil; asking.remove(id) }
-        for bird in needy + (you.map { [$0] } ?? []) {
-            if let f = flyers[bird.id] { f.view.bird = bird; f.view.asking = asking.contains(bird.id) && bird.needs }
-            else { makeFlyer(bird) }
+        var off = needy
+        if let you = you, !youIsPerched { off.append(you) }
+        for bird in off {
+            var shown = bird
+            if lap != nil && bird.id == you?.id { shown.mood = .onIt }
+            if let f = flyers[bird.id] { f.view.bird = shown; f.view.asking = asking.contains(bird.id) && bird.needs }
+            else { makeFlyer(shown) }
             // A bird that follows your cursor lets every click through, so it never gets in your way.
             flyers[bird.id]?.panel.ignoresMouseEvents = mode == .cursor && !bird.needs
         }
+    }
+
+    // ---- Takes laps: the bird of your chat sits on the perch, now and then flies a lap, and lands back ----
+    private struct Lap { var points: [CGPoint]; var start: Date; var length: Double }
+    private var lap: Lap?
+    private var nextLap = Date().addingTimeInterval(8)
+
+    /// In "Takes laps" between laps, and always in "Stays home", the bird of your chat sits on the perch.
+    private var youIsPerched: Bool {
+        guard let you = you, !you.needs else { return false }
+        return mode == .home || (mode == .fly && lap == nil)
+    }
+
+    private func layoutPerch() {
+        var list = basePerched
+        if youIsPerched, let you = you, !list.contains(where: { $0.id == you.id }) { list.insert(you, at: 0) }
+        home.perched = list
+    }
+
+    private func startLap(_ bird: StageBird) {
+        guard let feet = home.birdFeet(bird.id), let area = NSScreen.main?.visibleFrame else { return }
+        let start = CGPoint(x: homePanel.frame.minX + feet.x, y: homePanel.frame.maxY - feet.y)
+        // A different loop each time: three random stops somewhere on the screen, then home.
+        let inset = area.insetBy(dx: 120, dy: 120)
+        var points = [start, start]
+        for _ in 0..<3 { points.append(CGPoint(x: CGFloat.random(in: inset.minX...inset.maxX), y: CGFloat.random(in: inset.minY...inset.maxY))) }
+        points += [start, start]
+        lap = Lap(points: points, start: Date(), length: Double.random(in: 7...10))
+        layoutPerch()
+        makeFlyer(bird)
+        flyers[bird.id]?.at = start
+        place(bird.id)
+    }
+
+    /// A smooth point along the lap (Catmull-Rom through its stops), at 0...1.
+    private func lapPoint(_ l: Lap, _ p: Double) -> CGPoint {
+        let n = l.points.count - 3
+        let f = min(max(p, 0), 0.9999) * Double(n)
+        let i = Int(f), t = CGFloat(f - Double(i))
+        let p0 = l.points[i], p1 = l.points[i + 1], p2 = l.points[i + 2], p3 = l.points[i + 3]
+        func c(_ a: CGFloat, _ b: CGFloat, _ cc: CGFloat, _ d: CGFloat) -> CGFloat {
+            0.5 * (2 * b + (-a + cc) * t + (2 * a - 5 * b + 4 * cc - d) * t * t + (-a + 3 * b - 3 * cc + d) * t * t * t)
+        }
+        return CGPoint(x: c(p0.x, p1.x, p2.x, p3.x), y: c(p0.y, p1.y, p2.y, p3.y))
     }
 
     private func makeFlyer(_ bird: StageBird) {
@@ -437,27 +601,97 @@ final class Stage {
     }
 
     /// The home's door, on the screen.
-    func homeDoorOnScreen() -> CGPoint {
-        let d = home.doorPoint
-        return CGPoint(x: homePanel.frame.minX + d.x, y: homePanel.frame.maxY - d.y)
-    }
+    func homeDoorOnScreen() -> CGPoint { onScreen(home.doorPoint) }
+    private func onScreen(_ p: CGPoint) -> CGPoint { CGPoint(x: homePanel.frame.minX + p.x, y: homePanel.frame.maxY - p.y) }
 
-    /// Where a bird is on the screen right now (for an egg's flight).
+    /// Where a bird is on the screen right now (its middle).
     func birdOnScreen(_ id: String) -> CGPoint? {
         if let f = flyers[id] { return CGPoint(x: f.at.x, y: f.at.y + 30) }
-        if let c = home.birdCenter(id) { return CGPoint(x: homePanel.frame.minX + c.x, y: homePanel.frame.maxY - c.y) }
+        if let c = home.birdCenter(id) { return onScreen(c) }
         return nil
     }
 
-    /// An egg flies from a bird into the home.
-    func layEgg(from id: String) {
-        guard !hidden, let from = birdOnScreen(id) else { return }
-        let panel = overlayPanel(size: NSSize(width: 12, height: 13))
-        let view = EggView(frame: NSRect(x: 0, y: 0, width: 12, height: 13))
+    // ---- A finished task: the bird flies down to the nest, lays its egg, and flies back ----
+    private struct Trip { var id: String; var panel: NSPanel; var view: TripView; var from: CGPoint; var start: Date; var laid = false; var wasFlyer: Bool }
+    private var trips: [Trip] = []
+
+    func layEgg(from id: String, kind: String) {
+        guard !hidden else { return }
+        // One trip per bird at a time; a second egg from the same bird just lands.
+        if trips.contains(where: { $0.id == id }) { return }
+        guard let from = birdOnScreen(id) else { return }
+        let view = TripView(kind: kind)
+        let panel = overlayPanel(size: TripView.size)
         panel.contentView = view
-        panel.setFrameOrigin(CGPoint(x: from.x - 6, y: from.y - 6))
+        panel.ignoresMouseEvents = true
+        let wasFlyer = flyers[id] != nil
+        if wasFlyer { flyers[id]?.panel.alphaValue = 0 } else { home.away.insert(id) }
+        home.eggsInFlight += 1
+        trips.append(Trip(id: id, panel: panel, view: view, from: from, start: Date(), wasFlyer: wasFlyer))
         panel.orderFrontRegardless()
-        eggs.append((panel, from, homeDoorOnScreen(), Date()))
+        home.needsDisplay = true
+    }
+
+    private func stepTrips(_ now: Date) {
+        let nest = onScreen(home.nestTop)
+        var kept: [Trip] = []
+        for var trip in trips {
+            let t = now.timeIntervalSince(trip.start)
+            let going = 1.1, hover = 0.7, back = 1.1
+            var p = trip.from
+            func arc(_ a: CGPoint, _ b: CGPoint, _ k: Double) -> CGPoint {
+                let e = CGFloat(k < 0.5 ? 2 * k * k : 1 - pow(-2 * k + 2, 2) / 2)
+                return CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e + CGFloat(sin(Double(e) * .pi)) * 40)
+            }
+            let above = CGPoint(x: nest.x, y: nest.y + 16)
+            if t < going {
+                p = arc(trip.from, above, t / going)
+                trip.view.flip = above.x < trip.from.x
+            } else if t < going + hover {
+                p = CGPoint(x: above.x, y: above.y + CGFloat(sin(t * 12)) * 2)
+                // Half way through hovering, the egg drops into the nest.
+                if !trip.laid && t > going + hover / 2 {
+                    trip.laid = true
+                    home.eggsInFlight = max(0, home.eggsInFlight - 1)
+                    home.needsDisplay = true
+                }
+            } else if t < going + hover + back {
+                p = arc(above, trip.from, (t - going - hover) / back)
+                trip.view.flip = trip.from.x < above.x
+            } else {
+                trip.panel.orderOut(nil)
+                if !trip.laid { home.eggsInFlight = max(0, home.eggsInFlight - 1) }
+                if trip.wasFlyer { flyers[trip.id]?.panel.alphaValue = 1 } else { home.away.remove(trip.id) }
+                home.needsDisplay = true
+                continue
+            }
+            trip.view.carrying = !trip.laid
+            if frameCount % 4 == 0 { trip.view.tick += 1; trip.view.needsDisplay = true }
+            trip.panel.setFrameOrigin(CGPoint(x: (p.x - TripView.size.width / 2).rounded(), y: (p.y - TripView.size.height / 2).rounded()))
+            kept.append(trip)
+        }
+        trips = kept
+    }
+
+    // ---- Tap the nest: what got done today, in plain words ----
+    private var nestPanel: NSPanel?
+
+    private func toggleNestList() {
+        if let panel = nestPanel, panel.isVisible { panel.orderOut(nil); return }
+        let view = NestListView(items: Array(nestItems().prefix(8)))
+        let size = view.fittingSize
+        let panel = nestPanel ?? overlayPanel(size: size)
+        panel.setContentSize(size)
+        panel.contentView = view
+        view.onClose = { [weak panel] in panel?.orderOut(nil) }
+        let nest = onScreen(CGPoint(x: home.nestRect.midX, y: home.nestRect.maxY))
+        let area = NSScreen.main?.visibleFrame ?? .zero
+        var x = side == .left ? nest.x + 30 : nest.x - size.width - 30
+        x = min(max(x, area.minX + 8), area.maxX - size.width - 8)
+        let y = min(max(nest.y - size.height / 2, area.minY + 8), area.maxY - size.height - 8)
+        panel.setFrameOrigin(CGPoint(x: x, y: y))
+        panel.orderFrontRegardless()
+        nestPanel = panel
     }
 
     /// Where the bird of the chat you're in wants to be (its feet), by your chosen mode.
@@ -468,8 +702,6 @@ final class Stage {
         case .cursor:
             let m = NSEvent.mouseLocation
             return CGPoint(x: m.x + 34, y: m.y - 66)
-        case .fly where busy:
-            return CGPoint(x: area.midX + CGFloat(sin(t / 1.4)) * area.width * 0.25, y: area.midY + CGFloat(sin(t / 0.7)) * area.height * 0.15)
         case .drop:
             if let p = dropPoint { return p }
             fallthrough
@@ -490,6 +722,7 @@ final class Stage {
     func step() {
         frameCount += 1
         let t = Date().timeIntervalSinceReferenceDate
+        let now = Date()
         let area = NSScreen.main?.visibleFrame ?? .zero
         if frameCount % 5 == 0 {
             animTick += 1
@@ -504,20 +737,32 @@ final class Stage {
                 : CGPoint(x: area.midX + CGFloat(i) * 110 + CGFloat(sin(t * 4 + Double(i))) * 6, y: area.maxY - area.height * 0.42 + CGFloat(sin(t * 5.5 + Double(i))) * 4)
             move(&f, toward: target, id: bird.id)
         }
-        if let bird = you, var f = flyers[bird.id], !bird.needs {
-            move(&f, toward: youTarget(bird, t: t), id: bird.id, gentle: mode == .fly)
+        if mode == .fly, let bird = you, !bird.needs {
+            if lap != nil && flyers[bird.id] == nil { lap = nil; layoutPerch() }
+            if let l = lap, var f = flyers[bird.id] {
+                // On a lap: follow the loop, then land back on the perch and stand there a while.
+                let p = now.timeIntervalSince(l.start) / l.length
+                if p >= 1 {
+                    lap = nil
+                    nextLap = now.addingTimeInterval(Double.random(in: 15...35))
+                    f.panel.orderOut(nil)
+                    flyers[bird.id] = nil
+                    layoutPerch()
+                } else {
+                    let point = lapPoint(l, p)
+                    if abs(point.x - f.at.x) > 1 { f.view.flip = point.x < f.at.x }
+                    f.at = point
+                    if frameCount % 3 == 0 { f.view.tick = animTick; f.view.needsDisplay = true }
+                    flyers[bird.id] = f
+                    place(bird.id)
+                }
+            } else if lap == nil && now >= nextLap && trips.isEmpty && !hidden {
+                startLap(bird)
+            }
+        } else if let bird = you, var f = flyers[bird.id], !bird.needs, mode != .home {
+            move(&f, toward: youTarget(bird, t: t), id: bird.id)
         }
-        // Eggs: a short arc into the home's door.
-        let now = Date()
-        eggs = eggs.filter { egg in
-            let p = min(1, now.timeIntervalSince(egg.start) / 0.9)
-            if p >= 1 { egg.panel.orderOut(nil); return false }
-            let e = CGFloat(p < 0.5 ? 2 * p * p : 1 - pow(-2 * p + 2, 2) / 2)
-            let x = egg.from.x + (egg.to.x - egg.from.x) * e
-            let y = egg.from.y + (egg.to.y - egg.from.y) * e + CGFloat(sin(Double(e) * .pi)) * 60
-            egg.panel.setFrameOrigin(CGPoint(x: x - 6, y: y - 6))
-            return true
-        }
+        stepTrips(now)
     }
 
     private func move(_ f: inout (panel: NSPanel, view: FlyerView, at: CGPoint), toward target: CGPoint, id: String, gentle: Bool = false) {
@@ -531,13 +776,73 @@ final class Stage {
     }
 }
 
-/// An egg in flight.
-private final class EggView: NSView {
+/// A bird on its way to the nest, with its egg (perch size, wings going).
+private final class TripView: NSView {
+    static let size = NSSize(width: 44, height: 52)
+    let kind: String
+    var tick = 0
+    var flip = false
+    var carrying = true
+    init(kind: String) { self.kind = kind; super.init(frame: NSRect(origin: .zero, size: TripView.size)) }
+    required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.setShouldAntialias(false)
-        drawEgg(Painter(ctx: ctx, unit: 2), x: 0.5, y: 0.5)
+        ctx.clear(bounds)
+        drawBird(ctx, kind: kind, mood: .onIt, tick: tick, x: 6, y: 2, unit: 2, flip: flip)
+        if carrying { drawNestEgg(ctx, x: 19, y: 43) }
     }
 }
+
+/// The list that opens when you tap the nest.
+private final class NestListView: NSView {
+    let items: [(kind: String, text: String, at: Date)]
+    var onClose: (() -> Void)?
+    private let width: CGFloat = 270
+    init(items: [(kind: String, text: String, at: Date)]) {
+        self.items = items
+        super.init(frame: .zero)
+        frame = NSRect(origin: .zero, size: fittingSize)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+    override var fittingSize: NSSize { NSSize(width: width, height: 44 + CGFloat(max(1, items.count)) * 30 + 10) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseUp(with event: NSEvent) { onClose?() }
+    override func draw(_ dirtyRect: NSRect) {
+        let box = bounds.insetBy(dx: 1, dy: 1)
+        hexColor("#2a2433").setFill()
+        NSBezierPath(roundedRect: box, xRadius: 10, yRadius: 10).fill()
+        hexColor("#fffaf0").setFill()
+        NSBezierPath(roundedRect: box.insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8).fill()
+        let title = NSAttributedString(string: items.isEmpty ? "Nothing in the nest yet" : "Done today", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: hexColor("#2a2433")])
+        title.draw(at: CGPoint(x: 14, y: 12))
+        let hint = NSAttributedString(string: "tap to close", attributes: [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: hexColor("#8792a2")])
+        hint.draw(at: CGPoint(x: width - 14 - hint.size().width, y: 15))
+        if items.isEmpty {
+            NSAttributedString(string: "Each finished task lands here as an egg.", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: hexColor("#566273")]).draw(at: CGPoint(x: 14, y: 44))
+            return
+        }
+        let clock = DateFormatter()
+        clock.timeStyle = .short
+        for (i, item) in items.enumerated() {
+            let y = 40 + CGFloat(i) * 30
+            if let ctx = NSGraphicsContext.current?.cgContext {
+                ctx.setShouldAntialias(false)
+                drawNestEgg(ctx, x: 14, y: y + 5, tint: bubbleLook(item.kind).bg)
+                ctx.setShouldAntialias(true)
+            }
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail
+            let time = NSAttributedString(string: clock.string(from: item.at), attributes: [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: hexColor("#8792a2")])
+            let tw = time.size().width
+            time.draw(at: CGPoint(x: width - 14 - tw, y: y + 4))
+            NSAttributedString(string: item.text, attributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .medium), .foregroundColor: hexColor("#2a2433"), .paragraphStyle: style])
+                .draw(with: CGRect(x: 28, y: y + 2, width: width - 28 - 22 - tw, height: 18), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
+    }
+}
+
+

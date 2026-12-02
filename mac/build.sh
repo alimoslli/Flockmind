@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf build && mkdir -p build/Perch.app/Contents/MacOS build/Perch.app/Contents/Resources
+# The plain-words checks first: a build never ships if Perch would say things wrong.
+swiftc Sources/Perch/Plain.swift Tests/main.swift -o build/plain-checks && ./build/plain-checks
 swiftc -O -target arm64-apple-macos13 Sources/Perch/*.swift -o build/Perch-arm64
 swiftc -O -target x86_64-apple-macos13 Sources/Perch/*.swift -o build/Perch-x86_64
 lipo -create build/Perch-arm64 build/Perch-x86_64 -output build/Perch.app/Contents/MacOS/Perch
