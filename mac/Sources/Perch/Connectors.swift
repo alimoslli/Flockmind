@@ -38,6 +38,11 @@ enum Connectors {
         } else {
             out.append(["key": "claude", "name": "Claude Code", "status": "missing", "note": "Not on this Mac. For chats on claude.ai, see Cloud chats."])
         }
+        if exists(".claude") {
+            out.append(UsageMeter.isOn
+                ? ["key": "usage", "name": "Usage limit", "status": "connected", "note": "Your birds warn you at 80% and 95%, and play dead when you hit the limit."]
+                : ["key": "usage", "name": "Usage limit", "status": "off", "note": "Warns you before you hit your Claude limit. Your own status line keeps showing as it does.", "action": "Turn on"])
+        }
         if exists(".codex") {
             out.append(codexOn
                 ? ["key": "codex", "name": "Codex", "status": "connected", "note": "Codex asks you to trust a new hook once. Until you do, Codex stays quiet here."]
@@ -90,6 +95,8 @@ enum Connectors {
                 root["hooks"] = hooks
             }
             return ok ? "Connected. Start a new chat in Cursor and its bird appears." : "FlockAgents couldn't change ~/.cursor/hooks.json. Is it valid JSON?"
+        case "usage":
+            return UsageMeter.turnOn() ? "On. It starts with your next Claude Code reply." : "FlockAgents couldn't change ~/.claude/settings.json. Is it valid JSON?"
         default:
             return nil
         }

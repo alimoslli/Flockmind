@@ -219,6 +219,21 @@ function finished(n, text, now) {
 }
 
 /** Takes what the agent just did and the notes kept so far, and gives the new notes and whether to report now. */
+// Claude Code's own words when a usage limit stops a turn ("You've hit your session limit · resets 5pm",
+// "Claude AI usage limit reached|1767225600").
+export function hitLimit(text) {
+  return /hit your (session|weekly|usage|5-hour|daily)? ?limit|usage limit reached|limit will reset/i.test(String(text ?? ''))
+}
+
+// When the limit lifts, as Claude Code said it: a moment ("2026-12-02T17:00:00.000Z") or its own words ("5pm").
+export function resetsFrom(text) {
+  const t = String(text ?? '')
+  const unix = t.match(/\|(\d{10})\b/)
+  if (unix) return new Date(Number(unix[1]) * 1000).toISOString()
+  const said = t.match(/resets?\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?(?:\s*\([^)]{1,40}\))?)/i)
+  return said ? said[1].trim().slice(0, 24) : ''
+}
+
 export function next(notes, event, now) {
   const n = { state: 'done', line: '', eggs: 0, total: 0, helpers: 0, since: now, sentAt: 0, done: [], day: dayOf(now), ...notes }
   let send = false
@@ -227,7 +242,7 @@ export function next(notes, event, now) {
       n.task = ''; n.turnOver = false; n.summary = ''
       // Eggs are kept for the day, across messages, so a long day of work shows.
       if (n.day !== dayOf(now)) Object.assign(n, { eggs: 0, total: 0, done: [], finished: [], day: dayOf(now) })
-      Object.assign(n, { state: 'working', line: 'On it', since: now })
+      Object.assign(n, { state: 'working', line: 'On it', since: now, resets: '' })
       send = true
       break
     case 'PreToolUse': {
@@ -298,11 +313,27 @@ export function next(notes, event, now) {
       n.state = 'needs'; n.line = 'Needs your OK'; send = true
       break
     case 'Notification':
+      // Claude Code picked the task back up after a usage limit paused it: back to work.
+      if (event.notification_type === 'quota_auto_resume_fired') { Object.assign(n, { state: 'working', line: 'Back at it', resets: '', since: now }); send = true; break }
       // Only "it needs your OK" counts. A plain "waiting for you" is what done already says.
       if (/permission|approv/i.test(String(event.message ?? ''))) { n.state = 'needs'; n.line = 'Needs your OK'; send = true }
       break
+    case 'StopFailure': {
+      // The turn ended on an error instead of a normal stop. A usage limit gets its own state (and when it resets).
+      helpersNow(n, now)
+      const said = `${event.error_details ?? ''} ${event.last_assistant_message ?? ''}`
+      if (event.error === 'rate_limit' || hitLimit(said)) Object.assign(n, { state: 'limit', line: 'Hit the usage limit', resets: resetsFrom(said), task: '', jobs: [], turnOver: false })
+      else Object.assign(n, { state: 'done', line: '', task: '', turnOver: false })
+      send = true
+      break
+    }
     case 'Stop':
       helpersNow(n, now)
+      if (hitLimit(event.last_assistant_message ?? '')) {
+        Object.assign(n, { state: 'limit', line: 'Hit the usage limit', resets: resetsFrom(event.last_assistant_message), task: '', jobs: [], turnOver: false })
+        send = true
+        break
+      }
       // Ready to judge: the chat's own one-line "In short" for you.
       n.summary = inShort(event.last_assistant_message ?? '') || n.summary || ''
       // Helpers sent to work in the background keep going after the chat's own turn ends: it stays working for them.
@@ -349,6 +380,7 @@ async function main() {
     title: n.title ?? '', state: n.state, line: n.line, task: n.task ?? '', jobs: (n.jobs ?? []).slice(0, 3), eggs: n.eggs, total: n.total, helpers: n.helpers, since: n.since, at: now,
     finished: (n.finished ?? []).slice(0, 5).map(f => f.text),
     summary: n.summary ?? '',
+    resets: n.state === 'limit' ? n.resets ?? '' : '',
   }
   // On this Mac: straight into Perch's folder. Elsewhere (a cloud chat): to your relay.
   if (local) { try { writeLocal(local, { ...body, host: hostApp(process.env) }) } catch {} return }

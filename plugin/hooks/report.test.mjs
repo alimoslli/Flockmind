@@ -1,7 +1,7 @@
 // Run with: node --test plugin/hooks/report.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clean, cloudId, next, stepLine } from './report.mjs'
+import { clean, cloudId, next, resetsFrom, stepLine } from './report.mjs'
 
 test('a step line says the kind of work, never a file name, a path, a command or a message', () => {
   assert.equal(stepLine('Read', { file_path: '/Users/me/secret-project/src/auth.ts' }), 'Reading the code')
@@ -203,4 +203,23 @@ test('ready to judge: the chat\'s own "In short" line, and nothing else it wrote
   assert.equal(n.summary, 'The nest now names each egg.')
   n = next(n, { hook_event_name: 'UserPromptSubmit' }, 3).notes
   assert.equal(n.summary, '', 'a new message starts a new turn')
+})
+
+test('a usage limit lays the bird out, with when it lifts', () => {
+  const { notes, send } = next({ state: 'working', line: 'Writing code' }, { hook_event_name: 'StopFailure', error: 'rate_limit', last_assistant_message: "You've hit your session limit · resets 5pm (Europe/London)" }, 1000)
+  assert.equal(send, true)
+  assert.equal(notes.state, 'limit')
+  assert.equal(notes.resets, '5pm (Europe/London)')
+  assert.equal(resetsFrom('Claude AI usage limit reached|1767225600'), '2026-01-01T00:00:00.000Z')
+})
+
+test('other API errors end the turn instead of leaving it working forever', () => {
+  const { notes } = next({ state: 'working', line: 'Writing code' }, { hook_event_name: 'StopFailure', error: 'server_error' }, 1000)
+  assert.equal(notes.state, 'done')
+})
+
+test('picking back up after the limit is working again', () => {
+  const { notes } = next({ state: 'limit', resets: '5pm' }, { hook_event_name: 'Notification', notification_type: 'quota_auto_resume_fired', message: 'Continuing' }, 1000)
+  assert.equal(notes.state, 'working')
+  assert.equal(notes.resets, '')
 })

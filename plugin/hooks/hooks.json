@@ -61,6 +61,16 @@
         ]
       }
     ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/report.sh\""
+          }
+        ]
+      }
+    ],
     "PermissionRequest": [
       {
         "hooks": [

@@ -7,6 +7,8 @@ import AppKit
 enum Mood {
     case idle, onIt, thinking, working, longWait, needsYou, egg, failed, done, waiting, asleep
     case peck, hum, playCatch, stretch
+    /// Out of juice (the usage limit): on its back with its feet up, X's for eyes and its tongue out.
+    case knockedOut
 }
 
 struct Species {
@@ -233,6 +235,14 @@ private func drawWings(_ p: Painter, _ s: Species, up: Bool) {
 /// `friends` are other chats shown beside it on the branch; the first `needy` of them need you and wave a flag.
 func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: Int, eggs: Int, helpers: Int, friends: [String] = [], needy: Int = 0) {
     guard let s = species(kind) else { return }
+    // Knocked out: the whole bird turned over, so it lies on its back on the perch with its feet in the air.
+    let out = mood == .knockedOut
+    if out {
+        ctx.saveGState()
+        let cx = CGFloat(birdX + 8) * unit, cy = CGFloat(birdY + 10) * unit
+        ctx.translateBy(x: cx, y: cy); ctx.rotate(by: .pi); ctx.translateBy(x: -cx, y: -cy)
+    }
+    defer { if out { ctx.restoreGState() } }
     let scene = Painter(ctx: ctx, unit: unit)
     let grey = hexColor("#7d8797")
     let orange = hexColor("#e8922a")
@@ -277,6 +287,22 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
     else if sleepy { drawEyes(body, s, .closed, glance: glance) }
     else { drawEyes(body, s, tick % 24 == 23 ? .closed : .open, glance: glance) }
 
+    if out {
+        // X's for eyes, and the tongue hanging out of its beak.
+        let lid = s.palette[s.lid] ?? .white
+        for eye in s.eyes where eye.count >= 2 {
+            let ex = CGFloat(eye[0]), ey = CGFloat(eye[1])
+            body.cell(eye[0], eye[1], 2, 2, lid)
+            for k in 0..<4 {
+                let d = CGFloat(k) * 0.5
+                body.dot(ex + d, ey + d, 0.5, 0.5, inkColor)
+                body.dot(ex + 1.5 - d, ey + d, 0.5, 0.5, inkColor)
+            }
+        }
+        let tongue = hexColor("#ff7a9a")
+        body.dot(CGFloat(s.beakX) + CGFloat(s.beakW) / 2 - 0.5, CGFloat(s.beakY + s.beakH), 1, 1.5, tongue)
+        body.dot(CGFloat(s.beakX) + CGFloat(s.beakW) / 2 - 0.5, CGFloat(s.beakY + s.beakH) + 1.5, 1, 0.5, hexColor("#d94f72"))
+    }
     if mood == .needsYou || mood == .onIt { drawWings(body, s, up: tick % 2 == 0) }
     if mood == .stretch && (tick / 3) % 4 != 0 && (tick / 3) % 4 != 3 { drawWings(body, s, up: true) }
     if (mood == .needsYou || mood == .done) && tick % 4 < 2 {

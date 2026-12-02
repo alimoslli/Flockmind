@@ -172,6 +172,18 @@ final class HomeView: NSView {
     /// The signboard as last drawn, and whose words it shows (a click on it opens that chat).
     private var signRect: CGRect?
     private var signBird: String?
+    /// How far the sign is rolled down (0 rolled up, 1 all the way down).
+    private var roll: CGFloat = 0
+    private var rollWanted: CGFloat = 0
+    /// The bird under your pointer, and when its sign rolls back up after you move away.
+    private var hoverId: String?
+    private var hoverUntil = Date.distantPast
+    /// Something the whole flock wants you to know for a moment (your usage limit), shown on the sign.
+    var notice: (who: String, kind: String, words: String, until: Date)?
+    /// How much of your usage limit is used, once it's 80% or more: a small battery shows on the labels.
+    var battery: Double?
+    /// The sign is rolling: draw every frame until it settles.
+    var animating: Bool { abs(rollWanted - roll) > 0.001 }
     /// The perch's free end.
     /// The perch as drawn: your length while anyone sits on it; with nobody at all it slides back to a short stub.
     private var shownLength: CGFloat = 240
@@ -271,11 +283,8 @@ final class HomeView: NSView {
         ctx.setShouldAntialias(true)
         // The signboard under the perch: one bird at a time says what it's doing, in big words (a bird that needs you
         // first, then yours, then everyone else in turn). A small marker over its head shows who is talking.
+        drawLabels(ctx, hidden: hidden)
         drawSignboard(ctx, hidden: hidden)
-        for (i, bird) in perched.enumerated() where bird.isYou && !away.contains(bird.id) && !hidden.contains(bird.id) {
-            let r = birdRect(i)
-            chip("you", at: CGPoint(x: r.midX - 13, y: r.minY - 24))
-        }
         if extra > 0 { chip("+\(extra)", at: CGPoint(x: left ? tipX - 22 : tipX + 2, y: perchY - 22)) }
         // How many tasks got done today, under the nest.
         let done = "\(state.eggs) done"
@@ -287,46 +296,128 @@ final class HomeView: NSView {
         (done as NSString).draw(at: CGPoint(x: badge.minX + 7, y: badge.minY + 1.5), withAttributes: [.font: font, .foregroundColor: hexColor("#fff7e6")])
     }
 
-    /// Who the sign is showing now: a bird that needs you, then yours, then the others, a few seconds each.
-    private func signSpeaker(_ hidden: Set<String>) -> (Int, StageBird)? {
-        let talkers = perched.enumerated().filter { !away.contains($0.element.id) && !hidden.contains($0.element.id) && !$0.element.line.isEmpty }
-        guard !talkers.isEmpty else { return nil }
-        let needs = talkers.filter { $0.element.needs }
-        let pool = needs.isEmpty ? talkers.filter { $0.element.isYou } + talkers.filter { !$0.element.isYou } : needs
-        let turn = Int(Date().timeIntervalSinceReferenceDate / 4) % pool.count
-        return (pool[turn].offset, pool[turn].element)
+    /// Each bird holds up a label: its name and a few words. A label sits as low as it can without touching another.
+    private func drawLabels(_ ctx: CGContext, hidden: Set<String>) {
+        let look = labelLook(theme)
+        var ends: [CGFloat] = [-.infinity, -.infinity]
+        let order = perched.indices.sorted { birdRect($0).midX < birdRect($1).midX }
+        ctx.saveGState()
+        ctx.setShouldAntialias(true)
+        for i in order {
+            let bird = perched[i]
+            guard !bird.line.isEmpty, !away.contains(bird.id), !hidden.contains(bird.id), (stacks[bird.id] ?? []).isEmpty else { continue }
+            let flag: LabelFlag = bird.needs ? .needs : bird.mood == .knockedOut ? .out : bird.mood == .done ? .done : .none
+            let text: String
+            switch flag {
+            case .needs: text = "Needs you"
+            case .done: text = "Done ✓"
+            case .out: text = bird.line.contains("back ") ? "Back at " + (bird.line.components(separatedBy: "back ").last ?? "") : "Out of juice"
+            case .none:
+                let first = bird.line.components(separatedBy: " · ").first ?? bird.line
+                text = first.count > 24 ? String(first.prefix(23)) + "…" : first
+            }
+            let name = bird.isYou ? "You · \(bird.name)" : bird.name
+            let charge = flag == .none || flag == .out ? battery : nil
+            let w = labelWidth(name: name, text: text, look: look, battery: charge != nil)
+            let r = birdRect(i)
+            let lo = r.midX - w / 2, hi = r.midX + w / 2
+            // Left to right: the lowest height where it doesn't touch the label before it.
+            let level = ends.firstIndex { lo > $0 + 6 } ?? 1
+            ends[level] = hi
+            let head = r.minY + 6
+            drawLabel(ctx, x: r.midX, bottom: head - 6 - CGFloat(level) * (labelHeight + 5), head: head, name: name, text: text, look: look, flag: flag, battery: charge)
+        }
+        ctx.restoreGState()
+    }
+
+    /// What the sign shows now, and for which bird: the bird under your pointer; a word for the whole flock (your usage
+    /// limit); a bird that just finished, with its "In short"; nothing otherwise (rolled up).
+    private func signContent(_ hidden: Set<String>) -> (slot: Int?, who: String, kind: String, words: String, id: String?)? {
+        let now = Date()
+        let shown = perched.enumerated().filter { !away.contains($0.element.id) && !hidden.contains($0.element.id) && !$0.element.line.isEmpty }
+        if let id = hoverId, hoverUntil > now, let hit = shown.first(where: { $0.element.id == id }) {
+            let b = hit.element
+            return (hit.offset, b.name, b.kind, b.mood == .done && !b.ask.isEmpty ? b.ask : b.line, b.id)
+        }
+        if let n = notice, n.until > now { return (nil, n.who, n.kind, n.words, nil) }
+        if let hit = shown.first(where: { $0.element.mood == .done }) {
+            let b = hit.element
+            return (hit.offset, b.name, b.kind, b.ask.isEmpty ? b.line : b.ask, b.id)
+        }
+        return nil
     }
 
     private func drawSignboard(_ ctx: CGContext, hidden: Set<String>) {
         signRect = nil; signBird = nil
         let width = min(330, shownLength - 24)
-        guard width >= 120, let speaker = signSpeaker(hidden) else { return }
-        let slot = speaker.0, bird = speaker.1
-        let k = homeArtScale, pad = signPad(theme)
-        let unitsW = width / k
-        let lines = signLines(bird.line, theme: theme, width: unitsW - pad * 2)
-        let unitsH = signHeight(lines: lines.count)
+        guard width >= 100 else { roll = 0; rollWanted = 0; return }
+        let content = signContent(hidden)
+        rollWanted = content == nil ? 0 : 1
+        roll += (rollWanted - roll) * 0.22
+        if abs(rollWanted - roll) < 0.01 { roll = rollWanted }
         let middle = left ? perchRoot + perchReach / 2 : perchRoot - perchReach / 2
-        let rect = CGRect(x: (middle - width / 2).rounded(), y: perchY + 22, width: width, height: unitsH * k)
         ctx.saveGState()
         ctx.setShouldAntialias(true)
-        if let rope = theme.rope {
-            ctx.setFillColor(hexColor(rope).cgColor)
-            ctx.fill(CGRect(x: rect.minX + 14, y: perchY + 4, width: 2, height: rect.minY - perchY - 4))
-            ctx.fill(CGRect(x: rect.maxX - 16, y: perchY + 4, width: 2, height: rect.minY - perchY - 4))
+        let rope = theme.rope.map { hexColor($0) } ?? hexColor("#9fe3f7").withAlphaComponent(0.5)
+        if roll < 0.02 || content == nil && roll < 0.02 {
+            // Rolled up: a little roller under the perch.
+            let rw: CGFloat = 54, rx = (middle - rw / 2).rounded(), ry = perchY + 16
+            ctx.setFillColor(rope.cgColor)
+            ctx.fill(CGRect(x: rx + 6, y: perchY + 4, width: 1.5, height: ry - perchY - 4))
+            ctx.fill(CGRect(x: rx + rw - 7.5, y: perchY + 4, width: 1.5, height: ry - perchY - 4))
+            drawRoller(ctx, x: rx, y: ry, w: rw, theme: theme, tab: true)
+            ctx.restoreGState()
+            return
         }
+        let shown = content ?? lastContent
+        guard let c = shown else { ctx.restoreGState(); return }
+        lastContent = c
+        let k = homeArtScale, pad = signPad(theme)
+        let unitsW = width / k
+        let lines = signLines(c.words, theme: theme, width: unitsW - pad * 2)
+        let unitsH = signHeight(lines: lines.count)
+        let rect = CGRect(x: (middle - width / 2).rounded(), y: perchY + 16, width: width, height: unitsH * k)
+        ctx.setFillColor(rope.cgColor)
+        ctx.fill(CGRect(x: rect.minX + 14, y: perchY + 4, width: 2, height: rect.minY - perchY - 4))
+        ctx.fill(CGRect(x: rect.maxX - 16, y: perchY + 4, width: 2, height: rect.minY - perchY - 4))
+        let visible = rect.height * roll
+        ctx.saveGState()
+        ctx.clip(to: CGRect(x: rect.minX - 20, y: rect.minY - 20, width: rect.width + 40, height: visible + 20))
         ctx.translateBy(x: rect.minX, y: rect.minY)
         ctx.scaleBy(x: k, y: k)
-        drawSign(ctx, theme: theme, x: 0, y: 0, w: unitsW, h: unitsH, who: bird.name, lines: lines, tint: bubbleLook(bird.kind).ink, t: Date().timeIntervalSinceReferenceDate * 1000)
+        drawSign(ctx, theme: theme, x: 0, y: 0, w: unitsW, h: unitsH, who: c.who, lines: lines, tint: bubbleLook(c.kind).ink, t: Date().timeIntervalSinceReferenceDate * 1000)
         ctx.restoreGState()
-        // The marker over the talking bird's head, in its own color.
-        let r = birdRect(slot)
-        ctx.setFillColor(bubbleLook(bird.kind).ink.cgColor)
-        ctx.beginPath()
-        ctx.move(to: CGPoint(x: r.midX - 4, y: r.minY - 9)); ctx.addLine(to: CGPoint(x: r.midX + 4, y: r.minY - 9)); ctx.addLine(to: CGPoint(x: r.midX, y: r.minY - 3))
-        ctx.closePath(); ctx.fillPath()
-        signRect = rect
-        signBird = bird.id
+        drawRoller(ctx, x: rect.minX - 3, y: rect.minY + visible - 2, w: rect.width + 6, theme: theme, tab: false)
+        // A small marker under the bird the sign is talking for.
+        if let slot = c.slot, roll > 0.5, slot < perched.count {
+            let r = birdRect(slot)
+            ctx.setFillColor(bubbleLook(c.kind).ink.cgColor)
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: r.midX - 5, y: perchY + 13)); ctx.addLine(to: CGPoint(x: r.midX + 5, y: perchY + 13)); ctx.addLine(to: CGPoint(x: r.midX, y: perchY + 7))
+            ctx.closePath(); ctx.fillPath()
+        }
+        ctx.restoreGState()
+        if roll > 0.5 { signRect = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: visible); signBird = c.id }
+    }
+    private var lastContent: (slot: Int?, who: String, kind: String, words: String, id: String?)?
+
+    // Hovering a bird rolls the sign down for it; moving away rolls it back up a second later.
+    private var tracking: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let t = tracking { removeTrackingArea(t) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(t)
+        tracking = t
+    }
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if let i = birdAt(p) { hoverId = perched[i].id; hoverUntil = .distantFuture; needsDisplay = true }
+        else if let sign = signRect, sign.contains(p), hoverId != nil { hoverUntil = .distantFuture }
+        else if hoverUntil == .distantFuture { hoverUntil = Date().addingTimeInterval(1) }
+    }
+    override func mouseExited(with event: NSEvent) {
+        if hoverUntil == .distantFuture { hoverUntil = Date().addingTimeInterval(1) }
     }
 
     /// The nest: a rope from the house, a woven twig cup, and today's eggs peeking over its rim.
@@ -986,6 +1077,9 @@ final class Stage {
             animTick += 1
             home.tick = animTick
             home.state.t = t * 1000
+            home.needsDisplay = true
+        } else if home.animating {
+            // The sign rolling up or down: smooth, every frame, until it settles.
             home.needsDisplay = true
         }
         for (i, bird) in needy.enumerated() {

@@ -11,6 +11,7 @@ enum AgentState {
     case finished     // it answered and is waiting for you
     case resting      // nothing for a while
     case needsYou     // it is waiting for your OK (only an agent's own report can say this)
+    case limited      // it hit the usage limit and is waiting for it to lift
 }
 
 struct Agent {
@@ -33,6 +34,8 @@ struct Agent {
     var finished: [String] = []
     /// The chat's own one-line outcome for you ("In short"), or "".
     var summary: String = ""
+    /// When its usage limit lifts, in plain words ("5:00 PM", "5pm"), or "".
+    var resets: String = ""
 }
 
 private let freshSeconds: TimeInterval = 120

@@ -736,3 +736,85 @@ func homeImage(_ key: String, eggs: Int = 3) -> NSImage {
         return true
     }
 }
+
+// ---- Each bird's label: who it is and a few words, on a little placard it holds up, matching the home ----
+
+struct LabelLook {
+    let bg: String, fg: String, stick: String, trim: String, name: String
+    var mono = false
+    var glow = false
+}
+
+func labelLook(_ theme: HomeTheme) -> LabelLook {
+    switch theme.key {
+    case "rocket": return LabelLook(bg: "#0d1a14", fg: "#5cf2a6", stick: "#6c7586", trim: "#2f7a55", name: "#9aa4b4", mono: true)
+    case "lighthouse": return LabelLook(bg: "#1f3557", fg: "#f3f0e6", stick: "#8f6438", trim: "#e0b04a", name: "#e0b04a")
+    case "ufo": return LabelLook(bg: "#0f2238", fg: "#e8f9ff", stick: "#9fe3f7", trim: "#9fe3f7", name: "#9fe3f7", glow: true)
+    case "balloon": return LabelLook(bg: "#fff4dc", fg: "#2a2433", stick: "#7a5a3a", trim: "#ff7a59", name: "#c2452a")
+    case "windmill": return LabelLook(bg: "#fbf8f1", fg: "#1f3557", stick: "#8a5a30", trim: "#2f5f9a", name: "#2f5f9a")
+    case "treehouse": return LabelLook(bg: "#f3e6c8", fg: "#2a1a10", stick: "#6d4a2a", trim: "#5e9e52", name: "#3f6b34")
+    default: return LabelLook(bg: "#c8914f", fg: "#2a1a10", stick: "#8f5a32", trim: "#e2b273", name: "#5a3216")
+    }
+}
+
+/// What a label is calling out: a bird that needs you (red), one that just finished (green), one out of juice (slate).
+enum LabelFlag { case none, needs, done, out }
+
+private func labelFonts(_ look: LabelLook) -> (NSFont, NSFont) {
+    (NSFont.systemFont(ofSize: 7.5, weight: .heavy),
+     look.mono ? NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold) : NSFont.systemFont(ofSize: 10.5, weight: .bold))
+}
+
+/// How wide a label is, in points.
+func labelWidth(name: String, text: String, look: LabelLook, battery: Bool) -> CGFloat {
+    let (nf, tf) = labelFonts(look)
+    let nw = (name.uppercased() as NSString).size(withAttributes: [.font: nf, .kern: 0.4]).width + (battery ? 14 : 0)
+    let tw = (text as NSString).size(withAttributes: [.font: tf]).width
+    return ceil(max(nw, tw)) + 14
+}
+
+let labelHeight: CGFloat = 26
+
+/// Draws a label held up over a bird: the board's bottom at `bottom`, its stick down to `head`, centred on `x`.
+/// `battery` (0 to 100, used) adds a small battery by the name while your usage limit runs low.
+func drawLabel(_ g: CGContext, x: CGFloat, bottom: CGFloat, head: CGFloat, name: String, text: String, look: LabelLook, flag: LabelFlag, battery: Double?) {
+    let w = labelWidth(name: name, text: text, look: look, battery: battery != nil), h = labelHeight
+    let x0 = (x - w / 2).rounded(), y0 = (bottom - h).rounded()
+    let bg: String
+    switch flag { case .needs: bg = "#e5483d"; case .done: bg = "#23955a"; case .out: bg = "#5b5470"; case .none: bg = look.bg }
+    let fg = flag == .none ? color(look.fg) : NSColor.white
+    // The stick, then the board with a lit top edge.
+    box(g, ink, x - 2, y0 + h, 4, max(0, head - (y0 + h)) + 2)
+    box(g, look.stick, x - 1, y0 + h, 2, max(0, head - (y0 + h)) + 1)
+    box(g, ink, x0 - 1.5, y0 - 1.5, w + 3, h + 3)
+    box(g, bg, x0, y0, w, h)
+    boxA(g, flag == .none ? color(look.trim) : NSColor.white.withAlphaComponent(0.3), x0, y0, w, 1.5)
+    let (nf, tf) = labelFonts(look)
+    var nameAttrs: [NSAttributedString.Key: Any] = [.font: nf, .kern: 0.4, .foregroundColor: flag == .none ? color(look.name) : NSColor.white.withAlphaComponent(0.85)]
+    var textAttrs: [NSAttributedString.Key: Any] = [.font: tf, .foregroundColor: fg]
+    if look.glow && flag == .none {
+        let sh = NSShadow(); sh.shadowColor = color("#4fd0ff"); sh.shadowBlurRadius = 4; sh.shadowOffset = .zero
+        nameAttrs[.shadow] = sh; textAttrs[.shadow] = sh
+    }
+    let upper = name.uppercased()
+    (upper as NSString).draw(at: CGPoint(x: x0 + 7, y: y0 + 2.5), withAttributes: nameAttrs)
+    (text as NSString).draw(at: CGPoint(x: x0 + 7, y: y0 + 10.5), withAttributes: textAttrs)
+    if let used = battery {
+        // A tiny battery: what's left of the limit, red when nearly empty.
+        let bx = x0 + 7 + ceil((upper as NSString).size(withAttributes: [.font: nf, .kern: 0.4]).width) + 4, by = y0 + 3.5
+        box(g, ink, bx, by, 9, 5); box(g, ink, bx + 9, by + 1.5, 1.5, 2)
+        boxA(g, NSColor.white, bx + 1, by + 1, 7, 3)
+        let left = CGFloat(max(0, 100 - used) / 100) * 7
+        box(g, used >= 95 ? "#e5483d" : "#f2b630", bx + 1, by + 1, max(1, left), 3)
+    }
+}
+
+/// The rolled-up sign: a little roller on two cords under the perch, ready to roll down when there's something to read.
+func drawRoller(_ g: CGContext, x: CGFloat, y: CGFloat, w: CGFloat, theme: HomeTheme, tab: Bool) {
+    let look = labelLook(theme)
+    box(g, ink, x - 2, y - 1, w + 4, 7)
+    box(g, look.bg == "#fbf8f1" || look.bg == "#fff4dc" || look.bg == "#f3e6c8" ? look.trim : look.bg, x, y, w, 4)
+    boxA(g, NSColor.white.withAlphaComponent(0.3), x, y, w, 1.5)
+    box(g, ink, x - 5, y - 2, 3.5, 9); box(g, ink, x + w + 1.5, y - 2, 3.5, 9)
+    if tab { box(g, look.trim, x + w / 2 - 3, y + 6, 6, 4); box(g, ink, x + w / 2 - 0.75, y + 10, 1.5, 3) }
+}

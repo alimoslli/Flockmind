@@ -341,12 +341,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A turn that hasn't ended is still going, even when it's quiet (one long command, or waiting on its
         // helpers): thinking, for up to three hours; only then is it treated as stopped.
         case "working": state = quiet < 90 ? .working : (quiet < 3 * 3600 || report.helpers > 0 ? .thinking : .resting)
+        // Out of juice until the limit lifts (when it said when), or for at most six hours.
+        case "limit": state = quiet < 6 * 3600 && !limitLifted(report.resets ?? "") ? .limited : .resting
         default: state = quiet < 1800 ? .finished : .resting
         }
         return Agent(id: id, title: title, project: report.project, state: state, step: report.line,
                      lastActive: state == .working || state == .thinking ? report.since : report.at, eggs: report.eggs, helpers: report.helpers,
                      task: state == .working || state == .thinking || state == .needsYou ? report.task : "",
-                     jobs: state == .working || state == .thinking ? report.jobs : [], finished: report.finished ?? [], summary: report.summary ?? "")
+                     jobs: state == .working || state == .thinking ? report.jobs : [], finished: report.finished ?? [], summary: report.summary ?? "",
+                     resets: state == .limited ? resetsWords(report.resets ?? "") : "")
+    }
+
+    private func isoMoment(_ text: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+
+    /// A reset given as a moment has passed.
+    private func limitLifted(_ resets: String) -> Bool {
+        guard let at = isoMoment(resets) else { return false }
+        return at < Date()
+    }
+
+    /// When the limit lifts, in plain words: "5:00 PM" for a moment, or Claude Code's own words ("5pm").
+    private func resetsWords(_ resets: String) -> String {
+        if let at = isoMoment(resets) {
+            let f = DateFormatter(); f.dateStyle = Calendar.current.isDateInToday(at) ? .none : .short; f.timeStyle = .short
+            return f.string(from: at)
+        }
+        return resets.replacingOccurrences(of: #"\s*\(.*\)"#, with: "", options: .regularExpression)
     }
 
     /// A chat on screen, as an agent: thinking while it works, finished for ten minutes after, then resting.
@@ -408,7 +432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !followId.isEmpty, let chosen = all.first(where: { $0.id == followId }) { return chosen }
         if watchScreen, let inFront = all.first(where: { $0.id == frontKey }) { return inFront }
         let rank: (AgentState) -> Int = { state in
-            switch state { case .needsYou: return 0; case .working: return 1; case .thinking: return 2; case .finished: return 3; case .resting: return 4 }
+            switch state { case .needsYou: return 0; case .limited: return 1; case .working: return 2; case .thinking: return 3; case .finished: return 4; case .resting: return 5 }
         }
         // The bird only ever stands for a chat used in the last twelve hours.
         let recent = all.filter { $0.state != .resting || Date().timeIntervalSince($0.lastActive) < 12 * 3600 }
@@ -447,6 +471,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                now.timeIntervalSince(lastDance) > 600 {
                 lastDance = now
                 danceNow()
+            }
+            if agent.state == .limited && lastStates[agent.id] != .limited && lastStates[agent.id] != nil {
+                let name = agent.title.hasPrefix("LF ") ? String(agent.title.dropFirst(3)) : agent.title
+                stage.home.notice = (who: short(name, 18), kind: kind(of: agent.id), words: "\(name) hit the usage limit and is out of juice\(agent.resets.isEmpty ? "" : " until \(agent.resets)").", until: now.addingTimeInterval(10))
             }
             lastStates[agent.id] = agent.state
             if !agent.task.isEmpty { lastTask[agent.id] = agent.task }
@@ -554,6 +582,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             line = agent.summary.isEmpty ? "Your turn" : agent.summary
         case .resting:
             mood = .asleep; line = "Napping"
+        case .limited:
+            mood = .knockedOut
+            line = agent.resets.isEmpty ? "Out of juice" : "Out of juice · back \(agent.resets)"
         }
         if let started = startedAt[agent.id], now.timeIntervalSince(started) < 2.5, agent.state == .working || agent.state == .thinking { mood = .onIt; line = "On it!" }
         let name = agent.title.hasPrefix("LF ") ? String(agent.title.dropFirst(3)) : agent.title
@@ -574,7 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let needy = all.filter { $0.state == .needsYou }
         let resting = all.filter { agent in
             guard agent.id != you?.id, agent.state != .needsYou else { return false }
-            return agent.state == .working || agent.state == .thinking || (agent.state == .finished && now.timeIntervalSince(agent.lastActive) < 20)
+            return agent.state == .working || agent.state == .thinking || agent.state == .limited || (agent.state == .finished && now.timeIntervalSince(agent.lastActive) < 20)
         }
         let fits = max(1, Int((stage.home.perchLength - 14) / 50))
         stage.chatWindow = open.first(where: { $0.isFront && $0.key == frontKey })?.windowFrame
@@ -597,9 +628,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stage.show(perched: sitting, extra: max(0, resting.count - fits),
                    you: you.flatMap { $0.state == .needsYou ? nil : stageBird($0) }, needy: needy.map(stageBird),
                    state: HomeState(eggs: doneLog.count, working: working, needs: !needy.isEmpty, t: now.timeIntervalSinceReferenceDate * 1000))
+        watchUsage(now)
         statusItem.button?.image = birdImage(kind: you.map { kind(of: $0.id) } ?? "chicken", height: 18)
         let busy = all.filter { $0.state == .working || $0.state == .thinking }.count
         statusItem.button?.title = !needy.isEmpty ? " \(needy.count) need\(needy.count == 1 ? "s" : "") you" : (busy > 0 ? " \(busy)" : "")
+    }
+
+    // ---- Your usage limit ----
+    /// Warns once at 80% and once at 95% of a window (5-hour or weekly), and says when the limit is hit. The sign
+    /// rolls down with it for a few seconds; the labels carry a small battery until the window resets.
+    private func watchUsage(_ now: Date) {
+        guard let usage = UsageMeter.read(), now.timeIntervalSince(usage.at) < 6 * 3600, let worst = usage.worst else {
+            stage.home.battery = nil
+            return
+        }
+        let used = worst.window.used
+        stage.home.battery = used >= 80 ? used : nil
+        let step = used >= 100 ? 100 : used >= 95 ? 95 : used >= 80 ? 80 : 0
+        guard step > 0 else { return }
+        let window = "\(worst.name)-\(Int(worst.window.resets?.timeIntervalSince1970 ?? 0))"
+        var warned = defaults.dictionary(forKey: "usageWarned") as? [String: Int] ?? [:]
+        guard (warned[window] ?? 0) < step else { return }
+        warned = warned.filter { $0.key.hasPrefix(worst.name) ? $0.key == window : true }
+        warned[window] = step
+        defaults.set(warned, forKey: "usageWarned")
+        var when = ""
+        if let at = worst.window.resets {
+            let f = DateFormatter(); f.dateStyle = Calendar.current.isDateInToday(at) ? .none : .short; f.timeStyle = .short
+            when = f.string(from: at)
+        }
+        let words = step >= 100
+            ? "You've hit your \(worst.name) limit. Your birds are out of juice\(when.isEmpty ? "" : " until \(when)")."
+            : "You've used \(Int(used.rounded()))% of your \(worst.name) limit.\(when.isEmpty ? "" : " It resets at \(when).")"
+        stage.home.notice = (who: "Usage", kind: "owl", words: words, until: now.addingTimeInterval(12))
+        if soundsOn { choir.chirp("owl") }
     }
 
     // ---- Updates ----
@@ -699,7 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // ---- The Perch window ----
     private func moodName(_ state: AgentState) -> String {
-        switch state { case .needsYou: return "needs"; case .working: return "working"; case .thinking: return "thinking"; case .finished: return "done"; case .resting: return "asleep" }
+        switch state { case .needsYou: return "needs"; case .working: return "working"; case .thinking: return "thinking"; case .finished: return "done"; case .resting, .limited: return "asleep" }
     }
 
     private func pushCenter() {
@@ -998,6 +1060,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stage.playDance(kinds: kindOrder.filter { allSpecies[$0]?.rare != true })
     }
     private var lastDance = Date.distantPast
+}
+
+// Run by Claude Code as its status line ("Perch --statusline"): note the usage, show your own status line, and exit.
+if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "--statusline" {
+    UsageMeter.runStatusLine()
+    exit(0)
 }
 
 // Run by Codex or Cursor on each step ("Perch --report codex"): write one report and exit, with no window.

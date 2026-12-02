@@ -27,6 +27,8 @@ struct Report: Codable {
     var finished: [String]? = nil
     /// The chat's own one-line outcome for you, from the end of its last turn ("In short: ...").
     var summary: String? = nil
+    /// When a usage limit lifts ("5pm", or a moment in ISO form), for a chat that hit one.
+    var resets: String? = nil
     var since: Date
     var at: Date
 }
