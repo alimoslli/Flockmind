@@ -66,6 +66,9 @@ your own, free, and only you have its key.
 5. Recommended: in your relay's Vercel project, **Storage → Create → Blob** (private) and connect it. Vercel runs your
    relay as several copies at once; with a Blob store they share one memory, so a report never lands in a copy your Mac
    doesn't read. Without one it still works, but a report can now and then arrive late.
+6. If a repository reports through its own hook instead of the plug-in (this one does, in `.claude/`): a chat with more
+   than one repository runs from the folder that holds them and doesn't load any repository's hooks. Paste
+   [`docs/cloud-setup.sh`](docs/cloud-setup.sh) as that environment's **setup script** and those chats report too.
 
 The relay keeps only the last report from each chat (in that private Blob store, or in memory without one), and only its
 fingerprint of your key.

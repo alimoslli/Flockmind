@@ -146,6 +146,19 @@ export async function chatName(path) {
   return ''
 }
 
+/** The project a chat works in: its folder's name, or, for a chat that runs from the folder holding several
+ *  checkouts (a cloud chat with more than one repository), their names. */
+export function projectName(cwd, exists = existsSync, list = readdirSync) {
+  if (typeof cwd !== 'string' || !cwd) return ''
+  try {
+    if (!exists(join(cwd, '.git'))) {
+      const repos = list(cwd).filter(name => !name.startsWith('.') && exists(join(cwd, name, '.git')))
+      if (repos.length > 1) return repos.sort().join(' + ').slice(0, 60)
+    }
+  } catch {}
+  return basename(cwd).slice(0, 60)
+}
+
 /** A cloud session's own id, from the address the session reports to (…/sessions/cse_XXX → session_XXX). */
 export function cloudId(env) {
   const m = /\/sessions\/(?:cse|session)_([A-Za-z0-9]{10,64})(?:[/?#]|$)/.exec(env.CLAUDE_CODE_REMOTE_SDK_URL ?? '')
@@ -376,7 +389,7 @@ async function main() {
   const n = result.notes
   const body = {
     id, app: 'Claude Code', where: cloud ? 'cloud' : 'computer',
-    project: typeof event.cwd === 'string' ? basename(event.cwd).slice(0, 60) : '',
+    project: projectName(event.cwd),
     title: n.title ?? '', state: n.state, line: n.line, task: n.task ?? '', jobs: (n.jobs ?? []).slice(0, 3), eggs: n.eggs, total: n.total, helpers: n.helpers, since: n.since, at: now,
     finished: (n.finished ?? []).slice(0, 5).map(f => f.text),
     summary: n.summary ?? '',

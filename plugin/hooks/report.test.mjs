@@ -1,7 +1,7 @@
 // Run with: node --test plugin/hooks/report.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clean, cloudId, next, resetsFrom, stepLine } from './report.mjs'
+import { clean, cloudId, next, projectName, resetsFrom, stepLine } from './report.mjs'
 
 test('a step line says the kind of work, never a file name, a path, a command or a message', () => {
   assert.equal(stepLine('Read', { file_path: '/Users/me/secret-project/src/auth.ts' }), 'Reading the code')
@@ -222,4 +222,15 @@ test('picking back up after the limit is working again', () => {
   const { notes } = next({ state: 'limit', resets: '5pm' }, { hook_event_name: 'Notification', notification_type: 'quota_auto_resume_fired', message: 'Continuing' }, 1000)
   assert.equal(notes.state, 'working')
   assert.equal(notes.resets, '')
+})
+
+test('a chat with several repositories is named by its repositories, never by the folder that holds them', () => {
+  const git = new Set(['/home/user/LIfeFlow/.git', '/home/user/everything-claude-code/.git', '/code/app/.git'])
+  const exists = p => git.has(p)
+  const list = () => ['LIfeFlow', 'everything-claude-code', '.claude', 'notes']
+  assert.equal(projectName('/home/user', exists, list), 'LIfeFlow + everything-claude-code')
+  assert.equal(projectName('/code/app', exists, list), 'app')
+  assert.equal(projectName('/Users/me/notes', exists, () => ['a.md']), 'notes')
+  assert.equal(projectName('/home/user', exists, () => ['LIfeFlow']), 'user')
+  assert.equal(projectName(undefined), '')
 })
