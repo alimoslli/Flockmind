@@ -26,6 +26,7 @@ enum Connectors {
     static var claudePlugin: Bool { text(".claude/settings.json").contains("perch@perch") }
     static var codexOn: Bool { text(".codex/hooks.json").contains("--report codex") }
     static var cursorOn: Bool { text(".cursor/hooks.json").contains("--report cursor") }
+    static var geminiOn: Bool { text(".gemini/settings.json").contains("--report gemini") }
 
     /// What the Perch window shows under Your AI.
     static func status() -> [[String: Any]] {
@@ -48,6 +49,11 @@ enum Connectors {
                 : ["key": "codex", "name": "Codex", "status": "off", "note": "The app, the terminal and the editor extension.", "action": "Connect"])
         } else {
             out.append(["key": "codex", "name": "Codex", "status": "missing", "note": "Open Codex once, then come back."])
+        }
+        if exists(".gemini") {
+            out.append(geminiOn
+                ? ["key": "gemini", "name": "Gemini CLI", "status": "connected", "note": "Each step, its to-do list and when it needs your OK."]
+                : ["key": "gemini", "name": "Gemini CLI", "status": "off", "note": "Google's Gemini in your terminal.", "action": "Connect"])
         }
         if exists(".cursor") {
             out.append(cursorOn
@@ -94,6 +100,21 @@ enum Connectors {
                 root["hooks"] = hooks
             }
             return ok ? "Connected. Start a new chat in Cursor and its bird appears." : "FlockAgents couldn't change ~/.cursor/hooks.json. Is it valid JSON?"
+        case "gemini":
+            // Gemini waits for each hook, so FlockAgents answers at once; it never blocks or approves anything.
+            let tools = ["BeforeTool", "AfterTool"], events = ["BeforeAgent", "BeforeTool", "AfterTool", "AfterAgent", "Notification", "SessionEnd"]
+            let ok = edit(".gemini/settings.json") { root in
+                var hooks = root["hooks"] as? [String: Any] ?? [:]
+                for event in events {
+                    var groups = withoutPerch(hooks[event] as? [[String: Any]] ?? [])
+                    var group: [String: Any] = ["hooks": [["type": "command", "name": "flockagents", "command": command("gemini"), "timeout": 5000]]]
+                    if tools.contains(event) { group["matcher"] = "*" }
+                    groups.append(group)
+                    hooks[event] = groups
+                }
+                root["hooks"] = hooks
+            }
+            return ok ? "Connected. Start a new Gemini session and its bird appears." : "FlockAgents couldn't change ~/.gemini/settings.json. Is it valid JSON?"
         case "usage":
             return UsageMeter.turnOn() ? "On. It starts with your next Claude Code reply." : "FlockAgents couldn't change ~/.claude/settings.json. Is it valid JSON?"
         default:

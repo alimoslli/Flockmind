@@ -1068,7 +1068,7 @@ if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "--statusline" 
 
 // Run by Codex or Cursor on each step ("Perch --report codex"): write one report and exit, with no window.
 if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--report" {
-    HookReporter.run(app: CommandLine.arguments[2] == "cursor" ? "cursor" : "codex")
+    HookReporter.run(app: ["cursor", "gemini"].contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : "codex")
     exit(0)
 }
 

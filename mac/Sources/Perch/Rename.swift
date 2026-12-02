@@ -40,7 +40,7 @@ enum Rename {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let old = "/Applications/Perch.app/Contents/MacOS/Perch"
         guard path != old else { return }
-        for file in [".codex/hooks.json", ".cursor/hooks.json", ".claude/settings.json"] {
+        for file in [".codex/hooks.json", ".cursor/hooks.json", ".gemini/settings.json", ".claude/settings.json"] {
             let url = home.appendingPathComponent(file)
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
             let escapedOld = old.replacingOccurrences(of: "/", with: "\\/")
