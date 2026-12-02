@@ -122,6 +122,8 @@ final class HomeView: NSView {
     var away = Set<String>()
     /// Eggs still on their way to the nest (the nest shows them when they land).
     var eggsInFlight = 0
+    /// Of those, the ones a bird is carrying to the nest: the "done" count goes up as each one lands.
+    var eggsLanding = 0
     var onHouse: (() -> Void)?
     var onNest: (() -> Void)?
     var onBird: ((String) -> Void)?
@@ -289,7 +291,7 @@ final class HomeView: NSView {
         drawSignboard(ctx, hidden: hidden)
         if extra > 0 { chip("+\(extra)", at: CGPoint(x: left ? tipX - 22 : tipX + 2, y: perchY - 22)) }
         // How many tasks got done today, under the nest.
-        let done = "\(state.eggs) done"
+        let done = "\(max(0, state.eggs - eggsLanding)) done"
         let font = NSFont.systemFont(ofSize: 10.5, weight: .bold)
         let w = ceil((done as NSString).size(withAttributes: [.font: font]).width) + 14
         let badge = CGRect(x: nestRect.midX - w / 2, y: nestRect.maxY + 3, width: w, height: 16)
@@ -608,7 +610,8 @@ final class FlyerView: NSView {
     var onGo: (() -> Void)?
     var onDropped: ((CGPoint) -> Void)?
 
-    static let size = NSSize(width: 280, height: 170)
+    /// Tall enough for the bird, the gap and the biggest question card (three lines) above it.
+    static let size = NSSize(width: 280, height: 210)
 
     init(bird: StageBird) {
         self.bird = bird
@@ -843,6 +846,7 @@ final class Stage {
             homePanel.orderOut(nil)
             nestPanel?.orderOut(nil)
             for f in flyers.values { f.panel.orderOut(nil) }
+            for id in Array(homing.keys) { landed(id) }
             return
         }
         guard let screen = NSScreen.main else { return }
@@ -869,14 +873,19 @@ final class Stage {
         layoutPerch()
         var wanted = Set(needy.map { $0.id })
         if let you = you, !youIsPerched { wanted.insert(you.id) }
-        for (id, f) in flyers where !wanted.contains(id) { f.panel.orderOut(nil); flyers[id] = nil; asking.remove(id) }
+        for (id, f) in flyers where !wanted.contains(id) {
+            flyers[id] = nil
+            asking.remove(id)
+            // A bird that needed you and got its answer flies home; any other just goes.
+            if f.view.bird.needs && !hidden { sendHome(id, f) } else { f.panel.orderOut(nil) }
+        }
         var off = needy
         if let you = you, !youIsPerched { off.append(you) }
         for bird in off {
             var shown = bird
             if lap != nil && bird.id == you?.id { shown.mood = .onIt }
             if let f = flyers[bird.id] { f.view.bird = shown; f.view.look = labelLook(home.theme); f.view.asking = asking.contains(bird.id) && (bird.needs || !bird.ask.isEmpty) }
-            else { makeFlyer(shown) }
+            else { landed(bird.id); makeFlyer(shown) }
             // A bird that follows your cursor lets every click through, so it never gets in your way.
             flyers[bird.id]?.panel.ignoresMouseEvents = mode == .cursor && !bird.needs
         }
@@ -969,14 +978,53 @@ final class Stage {
         return nil
     }
 
+    // ---- An answered bird flies back: to its spot on the perch when it has one, else in at the door ----
+    private var homing: [String: (panel: NSPanel, view: FlyerView, at: CGPoint, start: Date)] = [:]
+
+    private func sendHome(_ id: String, _ f: (panel: NSPanel, view: FlyerView, at: CGPoint)) {
+        var bird = f.view.bird
+        bird.needs = false; bird.ask = ""; bird.line = ""; bird.mood = .onIt
+        f.view.asking = false
+        f.view.bird = bird
+        f.panel.ignoresMouseEvents = true
+        homing[id] = (f.panel, f.view, f.at, Date())
+        home.away.insert(id)
+        home.needsDisplay = true
+    }
+
+    /// The bird is home (or is flying out again): its window goes and it shows on the perch.
+    private func landed(_ id: String) {
+        guard let h = homing.removeValue(forKey: id) else { return }
+        h.panel.orderOut(nil)
+        // (Still away while it's on a trip to the nest: that trip brings it back.)
+        if !trips.contains(where: { $0.id == id }) { home.away.remove(id) }
+        home.needsDisplay = true
+    }
+
+    private func stepHoming(_ now: Date) {
+        for (id, var h) in homing {
+            let target = home.birdFeet(id).map { onScreen($0) } ?? homeDoorOnScreen()
+            let dx = target.x - h.at.x, dy = target.y - h.at.y
+            if hypot(dx, dy) < 6 || now.timeIntervalSince(h.start) > 3 { landed(id); continue }
+            h.at = CGPoint(x: h.at.x + dx * 0.14, y: h.at.y + dy * 0.14)
+            if abs(dx) > 3 { h.view.flip = dx < 0 }
+            if frameCount % 5 == 0 { h.view.tick = animTick; h.view.needsDisplay = true }
+            h.panel.setFrameOrigin(CGPoint(x: (h.at.x - FlyerView.size.width / 2).rounded(), y: (h.at.y - 2).rounded()))
+            homing[id] = h
+        }
+    }
+
     // ---- A finished task: the bird flies down to the nest, lays its egg, and flies back ----
-    private struct Trip { var id: String; var panel: NSPanel; var view: TripView; var from: CGPoint; var start: Date; var laid = false; var wasFlyer: Bool }
+    private struct Trip { var id: String; var panel: NSPanel; var view: TripView; var from: CGPoint; var start: Date; var laid = false; var wasFlyer: Bool; var eggs = 1 }
     private var trips: [Trip] = []
 
     func layEgg(from id: String, kind: String) {
         guard !hidden else { return }
-        // One trip per bird at a time; a second egg from the same bird just lands.
-        if trips.contains(where: { $0.id == id }) { return }
+        // One trip per bird at a time: a second egg from the same bird rides along (or, once the first has dropped, just lands).
+        if let i = trips.firstIndex(where: { $0.id == id }) {
+            if !trips[i].laid { trips[i].eggs += 1; home.eggsInFlight += 1; home.eggsLanding += 1 }
+            return
+        }
         guard let from = birdOnScreen(id) else { return }
         let view = TripView(kind: kind)
         let panel = overlayPanel(size: TripView.size)
@@ -985,6 +1033,7 @@ final class Stage {
         let wasFlyer = flyers[id] != nil
         if wasFlyer { flyers[id]?.panel.alphaValue = 0 } else { home.away.insert(id) }
         home.eggsInFlight += 1
+        home.eggsLanding += 1
         trips.append(Trip(id: id, panel: panel, view: view, from: from, start: Date(), wasFlyer: wasFlyer))
         panel.orderFrontRegardless()
         home.needsDisplay = true
@@ -1011,7 +1060,8 @@ final class Stage {
                 if !trip.laid && t > going + hover / 2 {
                     trip.laid = true
                     onChirp?(trip.view.kind)
-                    home.eggsInFlight = max(0, home.eggsInFlight - 1)
+                    home.eggsInFlight = max(0, home.eggsInFlight - trip.eggs)
+                    home.eggsLanding = max(0, home.eggsLanding - trip.eggs)
                     home.needsDisplay = true
                 }
             } else if t < going + hover + back {
@@ -1019,7 +1069,7 @@ final class Stage {
                 trip.view.flip = trip.from.x < above.x
             } else {
                 trip.panel.orderOut(nil)
-                if !trip.laid { home.eggsInFlight = max(0, home.eggsInFlight - 1) }
+                if !trip.laid { home.eggsInFlight = max(0, home.eggsInFlight - trip.eggs); home.eggsLanding = max(0, home.eggsLanding - trip.eggs) }
                 if trip.wasFlyer { flyers[trip.id]?.panel.alphaValue = 1 } else { home.away.remove(trip.id) }
                 home.needsDisplay = true
                 continue
@@ -1125,6 +1175,7 @@ final class Stage {
             move(&f, toward: youTarget(bird, t: t), id: bird.id)
         }
         stepTrips(now)
+        stepHoming(now)
     }
 
     private func move(_ f: inout (panel: NSPanel, view: FlyerView, at: CGPoint), toward target: CGPoint, id: String, gentle: Bool = false) {
