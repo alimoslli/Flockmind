@@ -7,6 +7,8 @@
 const crypto = require('node:crypto')
 
 const flock = new Map() // agent id -> its last report
+// Every chat you have, as Claude lists them (name, whether it is working, idle or waiting on you), sent by a Perch sync.
+let roster = { chats: [], at: 0 }
 const startedAt = Date.now()
 const STATES = new Set(['working', 'needs', 'done'])
 const MAX_AGENTS = 200
@@ -69,9 +71,27 @@ module.exports = async (req, res) => {
     return res.status(200).json({ ok: true })
   }
 
+  if (path === '/api/roster' && req.method === 'POST') {
+    const b = req.body && typeof req.body === 'object' ? req.body : null
+    if (!b || !Array.isArray(b.chats)) return res.status(400).json({ error: 'A roster needs a list of chats.' })
+    const STATUSES = new Set(['working', 'waiting', 'idle', 'done'])
+    roster = {
+      at: Date.now(),
+      chats: b.chats.slice(0, 200).filter(c => c && typeof c.id === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(c.id)).map(c => ({
+        id: c.id,
+        title: short(c.title, 80),
+        status: STATUSES.has(c.status) ? c.status : 'idle',
+        updatedAt: Number.isFinite(c.updatedAt) ? c.updatedAt : 0,
+        waitingFor: short(c.waitingFor, 120),
+        scheduled: c.scheduled === true,
+      })),
+    }
+    return res.status(200).json({ ok: true, chats: roster.chats.length })
+  }
+
   if (path === '/api/flock' && req.method === 'GET') {
     tidy()
-    return res.status(200).json({ agents: [...flock.values()], now: Date.now(), awakeSince: startedAt })
+    return res.status(200).json({ agents: [...flock.values()], roster, now: Date.now(), awakeSince: startedAt })
   }
 
   return res.status(404).json({ error: 'Not found.' })

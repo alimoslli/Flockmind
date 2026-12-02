@@ -23,7 +23,21 @@ struct Report: Codable {
     var at: Date
 }
 
+/// A chat as Claude lists it: every chat you have, with its real name and whether it is working, waiting on you or idle.
+struct RosterChat: Codable {
+    var id: String
+    var title: String
+    /// "working", "waiting" (on you), "idle" or "done".
+    var status: String
+    var updatedAt: Date
+    var waitingFor: String
+    var scheduled: Bool
+}
+
 final class ReportReader {
+    /// Every chat you have, from the last Perch sync (empty until one has run).
+    private(set) var roster: [RosterChat] = []
+    private(set) var rosterAt = Date.distantPast
     private let keyFile: URL
     private let defaults = UserDefaults.standard
     /// In plain words, how the connection is doing. Shown in the control center.
@@ -88,6 +102,16 @@ final class ReportReader {
                         helpers: Int(number(row["helpers"])),
                         since: Date(timeIntervalSince1970: number(row["since"]) / 1000),
                         at: Date(timeIntervalSince1970: number(row["at"]) / 1000))
+                }
+                if let list = top["roster"] as? [String: Any], let chats = list["chats"] as? [[String: Any]], number(list["at"]) > 0 {
+                    let at = Date(timeIntervalSince1970: number(list["at"]) / 1000)
+                    let found = chats.compactMap { c -> RosterChat? in
+                        guard let id = c["id"] as? String else { return nil }
+                        return RosterChat(id: id, title: c["title"] as? String ?? "", status: c["status"] as? String ?? "idle",
+                                          updatedAt: Date(timeIntervalSince1970: number(c["updatedAt"]) / 1000),
+                                          waitingFor: c["waitingFor"] as? String ?? "", scheduled: (c["scheduled"] as? Bool) ?? false)
+                    }
+                    DispatchQueue.main.async { self?.roster = found; self?.rosterAt = at }
                 }
                 let count = reports?.count ?? 0
                 status = count == 0 ? "Connected. No agent has reported yet." : (count == 1 ? "Live. 1 agent is reporting." : "Live. \(count) agents are reporting.")

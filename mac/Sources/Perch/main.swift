@@ -275,7 +275,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// An agent as its own report describes it. Working goes stale after twenty minutes of silence.
     private func agent(for report: Report) -> Agent {
         let id = reportId(report)
-        let title = seen[id]?.title ?? (!report.title.isEmpty ? report.title : (report.project.isEmpty ? "A Claude Code chat" : "A chat in \(report.project)"))
+        let listed = reports.roster.first { $0.id == report.id }?.title ?? ""
+        let title = seen[id]?.title ?? (!listed.isEmpty ? listed : (!report.title.isEmpty ? report.title : (report.project.isEmpty ? "A Claude Code chat" : "A chat in \(report.project)")))
         let quiet = Date().timeIntervalSince(report.at)
         let state: AgentState
         // Working: a step in the last minute and a half. Thinking: still on its turn but quiet (writing or thinking).
@@ -325,8 +326,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let reported = remote.map { agent(for: $0) }
         var ids = Set(reported.map { $0.id })
         let chats = open.map { agent(for: $0) }.filter { ids.insert($0.id).inserted }
-        let names = Set((reported + chats).map { $0.title.lowercased() })
-        return reported + chats + agents.filter { !names.contains($0.title.lowercased()) }
+        // Every other chat Claude lists, even ones that never reported and you haven't opened.
+        let reportedIds = Set(remote.map { $0.id })
+        let listed = reports.roster.filter { !reportedIds.contains($0.id) }.map { agent(for: $0) }.filter { ids.insert($0.id).inserted }
+        let names = Set((reported + chats + listed).map { $0.title.lowercased() })
+        return reported + chats + listed + agents.filter { !names.contains($0.title.lowercased()) }
+    }
+
+    /// A chat from Claude's own list. Its state is as of the last sync: working or waiting on you only while that is
+    /// recent, otherwise idle since it was last used.
+    private func agent(for chat: RosterChat) -> Agent {
+        let id = seen.keys.first { $0.hasSuffix(chat.id) } ?? "report:\(chat.id)"
+        let fresh = Date().timeIntervalSince(reports.rosterAt) < 2 * 3600
+        let state: AgentState
+        switch chat.status {
+        case "working" where fresh: state = .working
+        case "waiting" where fresh: state = .needsYou
+        default: state = Date().timeIntervalSince(chat.updatedAt) < 1800 ? .finished : .resting
+        }
+        return Agent(id: id, title: seen[id]?.title ?? (chat.title.isEmpty ? "A chat" : chat.title), project: "", state: state,
+                     step: state == .needsYou ? (chat.waitingFor.isEmpty ? "Waiting for you" : chat.waitingFor) : "",
+                     lastActive: chat.updatedAt, eggs: 0, helpers: 0)
     }
 
     /// The agent the bird stands for: the one you chose, else the chat you have open, else whichever is busiest.
