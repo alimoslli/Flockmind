@@ -100,6 +100,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if defaults.object(forKey: "perchLength") != nil { stage.home.perchLength = CGFloat(defaults.double(forKey: "perchLength")) }
         stage.mode = BirdMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .box
         if defaults.object(forKey: "dropX") != nil { stage.dropPoint = CGPoint(x: defaults.double(forKey: "dropX"), y: defaults.double(forKey: "dropY")) }
+        // The home grew taller for its signboard: move a saved spot down once so the perch stays where you left it.
+        if defaults.object(forKey: "homeY") != nil && !defaults.bool(forKey: "signboardHome") {
+            defaults.set(defaults.double(forKey: "homeY") - 98, forKey: "homeY")
+        }
+        defaults.set(true, forKey: "signboardHome")
         if defaults.object(forKey: "homeY") != nil { stage.edgeY = CGFloat(defaults.double(forKey: "homeY")) }
         stage.unit = defaults.string(forKey: "size") == "small" ? 2 : 3
         stage.hidden = defaults.string(forKey: "place") == "hidden"

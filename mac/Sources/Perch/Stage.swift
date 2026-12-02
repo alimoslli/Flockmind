@@ -153,9 +153,10 @@ final class HomeView: NSView {
     private func kindOf(_ id: String) -> String { perched.first { $0.id == id }?.kind ?? "chicken" }
 
     static let sideRoom: CGFloat = 120
-    /// Room for the bubbles above, the house, and the nest hanging under it.
-    static let height: CGFloat = 220
-    static let below: CGFloat = 48
+    /// Room for stacks and notes above the perch, the home, the nest and the signboard under it.
+    static let height: CGFloat = 300
+    /// Where the birds stand, from the top: the same for every home (each home sits so its perch meets this line).
+    static let perchLine: CGFloat = 132
     static func width(perch: CGFloat) -> CGFloat { sideRoom + perch + houseWidth }
 
     override var isFlipped: Bool { true }
@@ -163,8 +164,14 @@ final class HomeView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     private var left: Bool { side == .left }
-    var houseRect: CGRect { CGRect(x: left ? 0 : bounds.width - houseWidth, y: bounds.height - houseHeight - HomeView.below, width: houseWidth, height: houseHeight) }
-    private var perchY: CGFloat { houseRect.minY + perchDrop }
+    var houseRect: CGRect { CGRect(x: left ? 0 : bounds.width - houseWidth, y: HomeView.perchLine - perchDrop(theme), width: houseWidth, height: houseHeight) }
+    private var perchY: CGFloat { HomeView.perchLine }
+    /// Where the perch meets the home, and how far it reaches out from there to its tip.
+    private var perchRoot: CGFloat { left ? houseRect.maxX - theme.perchAt.x * 2 : houseRect.minX + theme.perchAt.x * 2 }
+    private var perchReach: CGFloat { shownLength + theme.perchAt.x * 2 }
+    /// The signboard as last drawn, and whose words it shows (a click on it opens that chat).
+    private var signRect: CGRect?
+    private var signBird: String?
     /// The perch's free end.
     /// The perch as drawn: your length while anyone sits on it; with nobody at all it slides back to a short stub.
     private var shownLength: CGFloat = 240
@@ -201,16 +208,15 @@ final class HomeView: NSView {
         let wanted: CGFloat = perched.isEmpty ? 34 : perchLength
         shownLength += (wanted - shownLength) * 0.35
         if abs(wanted - shownLength) < 1 { shownLength = wanted }
-        if left {
-            // The perch mirrored: its knob at the free end on the right.
-            ctx.saveGState()
-            ctx.translateBy(x: tipX, y: 0)
-            ctx.scaleBy(x: -1, y: 1)
-            drawPerch(ctx, x: 0, y: perchY, length: shownLength, theme: theme)
-            ctx.restoreGState()
-        } else {
-            drawPerch(ctx, x: tipX, y: perchY, length: shownLength, theme: theme)
-        }
+        // What sticks out of this home (a log, a walkway, a branch...), drawn from the home out to its tip; mirrored
+        // when the home is on the left edge.
+        ctx.saveGState()
+        ctx.setShouldAntialias(true)
+        ctx.translateBy(x: perchRoot, y: perchY)
+        ctx.scaleBy(x: (left ? -1 : 1) * homeArtScale, y: homeArtScale)
+        drawPerchBeam(ctx, theme: theme, x0: -perchReach / homeArtScale, x1: 0, y: 0, state: state)
+        ctx.restoreGState()
+        ctx.setShouldAntialias(false)
         drawNest(ctx)
         drawHouse(ctx, x: houseRect.minX, y: houseRect.minY, theme: theme, state: state)
         let now = Date()
@@ -263,12 +269,12 @@ final class HomeView: NSView {
         // The bird you're carrying to a stack.
         if let c = carrying { drawBird(ctx, kind: c.kind, mood: .onIt, tick: tick, x: c.at.x - 16, y: c.at.y - 26, unit: 2, flip: left) }
         ctx.setShouldAntialias(true)
-        // Bubbles: neighbours take turns low and high so each has room without covering another.
-        // Two-line bubbles are up to 34 points tall, so the high ones sit 38 points up and never touch the low ones.
-        for (i, bird) in perched.enumerated() where !away.contains(bird.id) && (!bird.line.isEmpty || bird.isYou) && !hidden.contains(bird.id) && (stacks[bird.id] ?? []).isEmpty {
+        // The signboard under the perch: one bird at a time says what it's doing, in big words (a bird that needs you
+        // first, then yours, then everyone else in turn). A small marker over its head shows who is talking.
+        drawSignboard(ctx, hidden: hidden)
+        for (i, bird) in perched.enumerated() where bird.isYou && !away.contains(bird.id) && !hidden.contains(bird.id) {
             let r = birdRect(i)
-            let lift: CGFloat = perched.count > 1 && i % 2 == 1 ? 38 : 0
-            drawBubble(name: bird.isYou ? bird.name : nil, line: bird.line, kind: bird.kind, centerX: r.midX, bottom: r.minY - 6 - lift, maxWidth: max(96, min(190, room * 2 - 12)), tail: 6 + lift, in: bounds)
+            chip("you", at: CGPoint(x: r.midX - 13, y: r.minY - 24))
         }
         if extra > 0 { chip("+\(extra)", at: CGPoint(x: left ? tipX - 22 : tipX + 2, y: perchY - 22)) }
         // How many tasks got done today, under the nest.
@@ -279,6 +285,48 @@ final class HomeView: NSView {
         hexColor("#2a2433").setFill()
         NSBezierPath(roundedRect: badge, xRadius: 8, yRadius: 8).fill()
         (done as NSString).draw(at: CGPoint(x: badge.minX + 7, y: badge.minY + 1.5), withAttributes: [.font: font, .foregroundColor: hexColor("#fff7e6")])
+    }
+
+    /// Who the sign is showing now: a bird that needs you, then yours, then the others, a few seconds each.
+    private func signSpeaker(_ hidden: Set<String>) -> (Int, StageBird)? {
+        let talkers = perched.enumerated().filter { !away.contains($0.element.id) && !hidden.contains($0.element.id) && !$0.element.line.isEmpty }
+        guard !talkers.isEmpty else { return nil }
+        let needs = talkers.filter { $0.element.needs }
+        let pool = needs.isEmpty ? talkers.filter { $0.element.isYou } + talkers.filter { !$0.element.isYou } : needs
+        let turn = Int(Date().timeIntervalSinceReferenceDate / 4) % pool.count
+        return (pool[turn].offset, pool[turn].element)
+    }
+
+    private func drawSignboard(_ ctx: CGContext, hidden: Set<String>) {
+        signRect = nil; signBird = nil
+        let width = min(330, shownLength - 24)
+        guard width >= 120, let speaker = signSpeaker(hidden) else { return }
+        let slot = speaker.0, bird = speaker.1
+        let k = homeArtScale, pad = signPad(theme)
+        let unitsW = width / k
+        let lines = signLines(bird.line, theme: theme, width: unitsW - pad * 2)
+        let unitsH = signHeight(lines: lines.count)
+        let middle = left ? perchRoot + perchReach / 2 : perchRoot - perchReach / 2
+        let rect = CGRect(x: (middle - width / 2).rounded(), y: perchY + 22, width: width, height: unitsH * k)
+        ctx.saveGState()
+        ctx.setShouldAntialias(true)
+        if let rope = theme.rope {
+            ctx.setFillColor(hexColor(rope).cgColor)
+            ctx.fill(CGRect(x: rect.minX + 14, y: perchY + 4, width: 2, height: rect.minY - perchY - 4))
+            ctx.fill(CGRect(x: rect.maxX - 16, y: perchY + 4, width: 2, height: rect.minY - perchY - 4))
+        }
+        ctx.translateBy(x: rect.minX, y: rect.minY)
+        ctx.scaleBy(x: k, y: k)
+        drawSign(ctx, theme: theme, x: 0, y: 0, w: unitsW, h: unitsH, who: bird.name, lines: lines, tint: bubbleLook(bird.kind).ink, t: Date().timeIntervalSinceReferenceDate * 1000)
+        ctx.restoreGState()
+        // The marker over the talking bird's head, in its own color.
+        let r = birdRect(slot)
+        ctx.setFillColor(bubbleLook(bird.kind).ink.cgColor)
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: r.midX - 4, y: r.minY - 9)); ctx.addLine(to: CGPoint(x: r.midX + 4, y: r.minY - 9)); ctx.addLine(to: CGPoint(x: r.midX, y: r.minY - 3))
+        ctx.closePath(); ctx.fillPath()
+        signRect = rect
+        signBird = bird.id
     }
 
     /// The nest: a rope from the house, a woven twig cup, and today's eggs peeking over its rim.
@@ -396,6 +444,7 @@ final class HomeView: NSView {
         }
         if houseRect.contains(p) { onHouse?(); return }
         if nestGrab.contains(p) { onNest?(); return }
+        if let sign = signRect, sign.contains(p), let id = signBird { onBird?(id); return }
         guard let i = birdAt(p) else { return }
         let id = perched[i].id
         // Two clicks on the same bird within half a second is a double-click (counted here, not left to the panel).

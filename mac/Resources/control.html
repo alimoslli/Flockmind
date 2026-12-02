@@ -92,7 +92,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
 .switch i { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
 .switch[aria-checked="true"] { background: var(--ok); }
 .switch[aria-checked="true"] i { left: 21px; }
-.homes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.homes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .homes button { border: 1px solid var(--rule); background: linear-gradient(160deg, var(--sky-a), var(--sky-b)); border-radius: 10px; padding: 6px 2px 4px; cursor: pointer; display: grid; justify-items: center; gap: 2px; font-size: 10.5px; color: var(--soft); }
 .homes button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); box-shadow: 0 0 0 1px var(--ink) inset; }
 .homes canvas { image-rendering: pixelated; }
@@ -151,193 +151,427 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
   const clock = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
   let S = null, open = '', picking = '', html = '';
 
-  // ---- The homes, drawn the same way as on your screen ----
-  const ROWS = 78, HOUSE = 48, INK = '#2a2433';
-  const HOMES = {
-    honey: { name: 'Honey wood', note: 'A warm wooden birdhouse', dowel: ['#c98d4f', '#e9b57b', '#9c6a34'], draw: drawHoney },
-    rocket: { name: 'Rocket', note: 'Its engine burns while a chat works', dowel: ['#9aa4b4', '#c8d0dc', '#6c7586'], draw: drawRocket },
-    arcade: { name: 'Arcade', note: 'The screen counts what got done', dowel: ['#3d3352', '#5d4f7a', '#2a2433'], draw: drawArcade },
-    mailbox: { name: 'Mailbox', note: 'The flag goes up when a task is done', dowel: ['#7d8794', '#a9b2be', '#5a636e'], draw: drawMailbox },
-    lighthouse: { name: 'Lighthouse', note: 'Its lamp sweeps when a chat needs you', dowel: ['#c98d4f', '#e9b57b', '#9c6a34'], draw: drawLighthouse },
-  };
-
-  // Tiny pixel letters and numbers, so words on the homes stay sharp.
-  const FONT = {
-    M: ['#...#', '##.##', '#.#.#', '#...#', '#...#'], Y: ['#.#', '#.#', '.#.', '.#.', '.#.'], F: ['###', '#..', '##.', '#..', '#..'],
-    L: ['#..', '#..', '#..', '#..', '###'], O: ['###', '#.#', '#.#', '#.#', '###'], C: ['###', '#..', '#..', '#..', '###'],
-    K: ['#.#', '#.#', '##.', '#.#', '#.#'], ' ': ['..', '..', '..', '..', '..'],
-    0: ['###', '#.#', '#.#', '#.#', '###'], 1: ['.#.', '##.', '.#.', '.#.', '###'], 2: ['###', '..#', '###', '#..', '###'], 3: ['###', '..#', '.##', '..#', '###'],
-    4: ['#.#', '#.#', '###', '..#', '..#'], 5: ['###', '#..', '###', '..#', '###'], 6: ['###', '#..', '###', '#.#', '###'], 7: ['###', '..#', '.#.', '.#.', '.#.'],
-    8: ['###', '#.#', '###', '#.#', '###'], 9: ['###', '#.#', '###', '..#', '###'],
-  };
-  // Writes words centred in a box, at half a square per dot (so they are 1 px dots: fine but still pixel).
-  function letters(px, text, x, y, w, color, dot = 0.5) {
-    const wide = [...text].reduce((sum, ch) => sum + (FONT[ch] || FONT[' '])[0].length + 1, -1) * dot;
-    let tx = x + (w - wide) / 2;
-    for (const ch of text) {
-      const glyph = FONT[ch] || FONT[' '];
-      glyph.forEach((row, gy) => [...row].forEach((on, gx) => { if (on === '#') px(tx + gx * dot, y + gy * dot, color, dot, dot); }));
-      tx += (glyph[0].length + 1) * dot;
+  // ---- The homes, drawn the same way as on your screen (the same drawings as the app) ----
+  const ROWS = 78, HOUSE = 48;
+  const HOMES = (() => {
+    // The five homes, version 2, each with its own signboard. Drawn on the same grid as the app: 24 squares wide,
+    // 39 tall, half squares allowed. `px(x, y, colour, w, h)` paints in squares.
+    const INK = '#2a2433';
+    const FONT = {
+      M: ['#...#', '##.##', '#.#.#', '#...#', '#...#'], Y: ['#.#', '#.#', '.#.', '.#.', '.#.'], F: ['###', '#..', '##.', '#..', '#..'],
+      L: ['#..', '#..', '#..', '#..', '###'], O: ['###', '#.#', '#.#', '#.#', '###'], C: ['###', '#..', '#..', '#..', '###'],
+      K: ['#.#', '#.#', '##.', '#.#', '#.#'], ' ': ['..', '..', '..', '..', '..'],
+    };
+    function letters(px, text, x, y, w, color, dot = 0.5) {
+      const wide = [...text].reduce((s, ch) => s + (FONT[ch] || FONT[' '])[0].length + 1, -1) * dot;
+      let tx = x + (w - wide) / 2;
+      for (const ch of text) { const gl = FONT[ch] || FONT[' ']; gl.forEach((row, gy) => [...row].forEach((on, gx) => { if (on === '#') px(tx + gx * dot, y + gy * dot, color, dot, dot); })); tx += (gl[0].length + 1) * dot; }
     }
-  }
-  // A filled, outlined box with a lit left edge and a shaded right edge: the basic block of every home.
-  function block(px, x, y, w, h, base, hi, lo) {
-    px(x, y, INK, w, h); px(x + 1, y + 1, base, w - 2, h - 2); px(x + 1, y + 1, hi, 1, h - 2); px(x + w - 3, y + 1, lo, 2, h - 2);
-  }
-  // A stepped round shape (doors, portholes, lamps).
-  function disc(px, cx, cy, r, fill, ring, ringFill, lowerFill) {
-    for (let y = -r - 2; y <= r + 2; y++) for (let x = -r - 2; x <= r + 2; x++) {
-      const d = Math.hypot(x + 0.5, y + 0.5);
-      if (d <= r) px(cx + x, cy + y, lowerFill && y >= 1 ? lowerFill : fill);
-      else if (ringFill && d <= r + 1.1) px(cx + x, cy + y, ringFill);
-      else if (d <= r + (ringFill ? 2 : 1)) px(cx + x, cy + y, ring);
+    const disc = (px, cx, cy, r, fill, ring) => {
+      for (let y = -r - 1; y <= r + 1; y++) for (let x = -r - 1; x <= r + 1; x++) { const d = Math.hypot(x + 0.5, y + 0.5); if (d <= r) px(cx + x, cy + y, fill); else if (d <= r + 1) px(cx + x, cy + y, ring); }
+    };
+
+    const HOMES = {
+      // ---- Honey wood: a cosy cabin. Shingled roof, a chimney that smokes, a honeycomb window, a lantern by the door.
+      honey: {
+        name: 'Honey', note: 'A cosy honey-wood cabin. Its lantern glows and the chimney smokes while chats work.',
+        draw(px, s) {
+          const { t, working, eggs } = s;
+          // Chimney and smoke.
+          px(16, 1, INK, 5, 8); px(17, 2, '#8a4b3a', 3, 7); px(17, 2, '#a65d48', 1, 7); px(15.5, 0.5, INK, 6, 2); px(16, 1, '#6d3a2d', 5, 1);
+          if (working) for (let k = 0; k < 3; k++) { const p = ((t / 900 + k / 3) % 1); px(18 + Math.sin(p * 6 + k) * 1.2, -1 - p * 7, `rgba(235,235,245,${(1 - p) * 0.8})`, 2 - p, 2 - p); }
+          // Roof: shingle rows in three honey-browns, a dark ridge.
+          for (let y = 2; y <= 12; y++) {
+            const half = Math.min(13, 1 + (y - 2) * 1.25), x1 = Math.round(12 - half), x2 = Math.round(12 + half);
+            px(x1, y, INK, x2 - x1, 1);
+            if (y > 2 && x2 - x1 > 2) {
+              const row = Math.floor((y - 3) / 2), tone = ['#7a4a2a', '#8f5a32', '#a46a3a'][row % 3];
+              px(x1 + 1, y, tone, x2 - x1 - 2, 1);
+              for (let x = x1 + 1 + (row % 2) * 2; x < x2 - 1; x += 4) px(x, y, '#5e3820', 1, 1);
+              px(x1 + 1, y, '#c48a52', 1, 1);
+            }
+          }
+          px(-0.5, 12, INK, 25, 1.5); px(0, 12, '#5e3820', 24, 0.5);
+          // Walls: warm horizontal logs with lit tops.
+          px(1, 13, INK, 22, 23);
+          for (let y = 14; y < 35; y += 3) { px(2, y, '#d9a35f', 20, 2); px(2, y, '#efc88f', 20, 0.5); px(2, y + 2, '#a8733c', 20, 1); }
+          for (let y = 14; y < 35; y += 3) { px(1.5, y + 0.5, '#8f5a32', 1, 1.5); px(21.5, y + 0.5, '#8f5a32', 1, 1.5); }
+          // Honeycomb window: a pixel hexagon, lit gold inside.
+          const hx = 12, hy = 18, lit = working ? (Math.sin(t / 300) > -0.3 ? '#ffd66b' : '#ffc23f') : '#e8b24a';
+          [[2, 0, 4], [1, 1, 6], [0, 2, 8], [0, 3, 8], [1, 4, 6], [2, 5, 4]].forEach(([dx, dy, w]) => { px(hx - 4 + dx - 0.5, hy + dy - 0.5, INK, w + 1, 1); });
+          [[2, 0, 4], [1, 1, 6], [0, 2, 8], [0, 3, 8], [1, 4, 6], [2, 5, 4]].forEach(([dx, dy, w]) => { px(hx - 4 + dx, hy + dy, lit, w, 0.5); });
+          px(hx - 0.25, hy, INK, 0.5, 6); px(hx - 4, hy + 2.75, INK, 8, 0.5);
+          if (eggs) { px(hx + 1, hy + 3.5, '#fbf1dc', 2, 1.5); px(hx + 1, hy + 3.5, '#fff', 0.5, 0.5); }
+          // Door: rounded top, a brass knob; the plate above it.
+          px(9, 26, INK, 6, 10); px(9.5, 25.5, INK, 5, 1); px(10, 26.5, '#6d3a2d', 4, 9.5); px(10, 26.5, '#8a4b3a', 1, 9.5); px(13, 31, '#ffd23f', 0.5, 0.5);
+          px(6, 23, INK, 12, 3); px(6.5, 23.5, '#fff8ea', 11, 2);
+          letters(px, 'MY FLOCK', 6.5, 23.75, 11, INK, 0.3);
+          // Lantern by the door, glowing while chats work.
+          px(4, 27, INK, 3, 4); px(4.5, 27.5, working ? '#ffe9a8' : '#c9a86a', 2, 3); px(5, 26, INK, 1, 1);
+          if (working) { px(3, 26.5, 'rgba(255,220,120,.25)', 5, 5); }
+          // Stone base.
+          px(0, 36, INK, 24, 3);
+          for (let x = 0.5, k = 0; x < 23.5; x += 3, k++) px(x, 36.5, ['#9aa2b4', '#8590a4', '#b0b7c6'][k % 3], 2.5, 2);
+        },
+        sign(ctx, x, y, w, h, who, what, c) {
+          // A carved wooden plank on two ropes, with a drip of honey at one corner.
+          ctx.fillStyle = INK; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+          ctx.fillStyle = '#c8914f'; ctx.fillRect(x, y, w, h);
+          for (let k = 0; k < h; k += 8) { ctx.fillStyle = k % 16 ? '#bd8646' : '#d39c5a'; ctx.fillRect(x, y + k, w, 4); }
+          ctx.fillStyle = '#e2b273'; ctx.fillRect(x, y, w, 3); ctx.fillStyle = '#9c6a34'; ctx.fillRect(x, y + h - 4, w, 4);
+          ctx.fillStyle = '#ffb92e'; ctx.fillRect(x + w - 30, y + h, 10, 6); ctx.fillRect(x + w - 27, y + h + 6, 5, 6); ctx.fillStyle = '#ffd66b'; ctx.fillRect(x + w - 29, y + h, 3, 4);
+          tag(ctx, x + 12, y + 10, who, c, '#fff', INK);
+          words(ctx, x + 12, y + 34, w - 24, what, '#2a1a10');
+        },
+        rope: '#a8733c',
+      },
+
+      // ---- Rocket: retro, riveted, ready. Its antenna blinks, and it fires up and puffs smoke while chats work.
+      rocket: {
+        name: 'Rocket', note: 'A riveted retro rocket. Antenna blinks; the engine fires and smokes while chats work.',
+        draw(px, s) {
+          const { t, working, eggs } = s;
+          const c = 12;
+          // Antenna, blinking.
+          px(c - 0.25, -1, INK, 0.5, 3); px(c - 0.75, -2, Math.floor(t / 500) % 2 ? '#ff5252' : '#7a2020', 1.5, 1.5);
+          // Nose cone: red tip, then white with a highlight.
+          for (let y = 1; y <= 10; y++) {
+            const half = Math.min(8, 0.5 + y * 0.85);
+            px(c - half - 0.5, y, INK, half * 2 + 1, 1);
+            px(c - half, y, y < 5 ? '#e85a4f' : '#f2f4f7', half * 2, 1);
+            px(c - half, y, y < 5 ? '#ff8a7f' : '#fff', 0.5, 1);
+            px(c + half - 1, y, y < 5 ? '#b8433a' : '#c8d0dc', 1, 1);
+          }
+          // Hull with panel seams and rivets.
+          px(3.5, 10, INK, 17, 22); px(4.5, 10.5, '#e4e8ee', 15, 21); px(4.5, 10.5, '#fff', 1, 21); px(18.5, 10.5, '#b8c0cc', 1, 21);
+          px(4.5, 16, '#c8d0dc', 15, 0.5); px(4.5, 27, '#c8d0dc', 15, 0.5);
+          for (let x = 6; x < 19; x += 3) { px(x, 15.5, '#9aa4b4', 0.5, 0.5); px(x, 26.5, '#9aa4b4', 0.5, 0.5); }
+          px(4.5, 24, '#e85a4f', 15, 2); px(4.5, 24, '#ff8a7f', 15, 0.5);
+          // Porthole with a riveted brass rim.
+          disc(px, c, 19, 3, '#1c2840', INK);
+          for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; px(c - 0.25 + Math.cos(a) * 3.6, 19 - 0.25 + Math.sin(a) * 3.6, '#e0b04a', 0.5, 0.5); }
+          px(c - 2, 17, 'rgba(255,255,255,.35)', 1.5, 1);
+          if (eggs) { px(c - 1, 19, '#fbf1dc', 2, 1.5); }
+          // Name plate.
+          px(6, 28, INK, 12, 3); px(6.5, 28.5, '#2a2433', 11, 2); letters(px, 'MY FLOCK', 6.5, 28.75, 11, '#f2f4f7', 0.3);
+          // Striped fins.
+          for (let i = 0; i < 7; i++) {
+            const w = Math.floor(i / 2) + 1;
+            px(3.5 - w, 26 + i, INK, w + 0.5, 1); px(3.5 - w + 0.5, 26 + i, i % 2 ? '#e85a4f' : '#f2f4f7', w - 0.5, 1);
+            px(20.5, 26 + i, INK, w + 0.5, 1); px(20.5, 26 + i, i % 2 ? '#b8433a' : '#c8d0dc', w, 1);
+          }
+          // Engine bell.
+          px(c - 4, 32, INK, 8, 2.5); px(c - 3.5, 32.5, '#6c7586', 7, 1.5); px(c - 3.5, 32.5, '#9aa4b4', 7, 0.5);
+          // Flame and smoke.
+          if (working) {
+            const f = Math.floor(t / 90) % 3;
+            px(c - 3, 34.5, '#fff3b0', 6, 1); px(c - 2.5, 35.5, '#ffcf3f', 5, 1 + (f === 1 ? 0.5 : 0)); px(c - 1.5, 36.5 + (f === 1 ? 0.5 : 0), '#ff9a2e', 3, 1); px(c - 0.5, 37.5 + (f === 2 ? 0.5 : 0), '#ff5236', 1, 1);
+            for (let k = 0; k < 4; k++) { const p = ((t / 700 + k / 4) % 1); px(c - 5 - p * 6 + (k % 2) * 10 + p * 12 * (k % 2), 37 + p * 1.5, `rgba(220,224,232,${(1 - p) * 0.7})`, 2 + p * 2, 1.5 + p); }
+          }
+        },
+        sign(ctx, x, y, w, h, who, what, c) {
+          // A riveted mission-control screen: steel frame, dark glass, glowing green words, a blinking cursor.
+          ctx.fillStyle = INK; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+          ctx.fillStyle = '#9aa4b4'; ctx.fillRect(x, y, w, h); ctx.fillStyle = '#c8d0dc'; ctx.fillRect(x, y, w, 3);
+          for (const [rx, ry] of [[6, 6], [w - 10, 6], [6, h - 10], [w - 10, h - 10]]) { ctx.fillStyle = '#6c7586'; ctx.fillRect(x + rx, y + ry, 4, 4); }
+          ctx.fillStyle = '#0d1a14'; ctx.fillRect(x + 14, y + 10, w - 28, h - 20);
+          ctx.fillStyle = 'rgba(92,242,166,.08)'; for (let k = 0; k < h - 20; k += 3) ctx.fillRect(x + 14, y + 10 + k, w - 28, 1);
+          tag(ctx, x + 22, y + 16, '> ' + who, '#16301f', '#5cf2a6', '#5cf2a6', true);
+          words(ctx, x + 22, y + 40, w - 44, what, '#5cf2a6', true);
+          if (Math.floor(performance.now() / 500) % 2) { ctx.fillStyle = '#5cf2a6'; ctx.fillRect(x + w - 30, y + h - 22, 7, 3); }
+        },
+        rope: '#6c7586',
+      },
+
+      // ---- Lighthouse: glass lantern room, a railing, red and white bands, rocks and little waves.
+      lighthouse: {
+        name: 'Lighthouse', note: 'Its lamp turns while chats work and sweeps a beam when one needs you. Waves lap the rocks.',
+        draw(px, s) {
+          const { t, working, needs, eggs } = s;
+          const c = 12;
+          // Flag on top.
+          px(c - 0.25, -1, INK, 0.5, 3); px(c + 0.25, -1, '#e85a4f', 2.5 + Math.sin(t / 200) * 0.5, 1.2);
+          // Roof cap.
+          for (let y = 1; y <= 3; y++) { const half = 1 + y * 1.4; px(c - half - 0.5, y, INK, half * 2 + 1, 1); px(c - half, y, '#c8473d', half * 2, 1); px(c - half, y, '#e8685e', 0.5, 1); }
+          // Lantern room: glass panes, a lamp that turns while chats work (and flashes when one needs you).
+          px(c - 5, 4, INK, 10, 6);
+          const turn = working || needs ? t / 250 : 0;
+          for (let k = 0; k < 4; k++) {
+            const lit = needs ? Math.floor(t / 200) % 2 === 0 : working ? Math.floor(turn + k) % 4 === 0 : k === 1;
+            px(c - 4.5 + k * 2.25, 4.5, lit ? '#fff3b0' : '#ffe08a', 2, 5);
+            if (lit) px(c - 4.5 + k * 2.25, 4.5, '#ffffff', 0.5, 5);
+          }
+          px(c - 4.75, 4.5, INK, 0.25, 5);
+          // Gallery and railing.
+          px(c - 7, 10, INK, 14, 1.5); px(c - 6.5, 10.25, '#3d3352', 13, 0.75);
+          for (let x = c - 6.5; x <= c + 6; x += 1.5) px(x, 8.5, INK, 0.5, 1.5);
+          px(c - 7, 8.5, INK, 14, 0.5);
+          // Tower: tapered red and white bands with light and shade.
+          for (let y = 11.5; y <= 34; y++) {
+            const half = 4 + (y - 11.5) / 6, band = Math.floor((y - 11.5) / 5) % 2 === 0;
+            px(c - half - 0.5, y, INK, half * 2 + 1, 1);
+            px(c - half, y, band ? '#e85a4f' : '#f7f3ea', half * 2, 1);
+            px(c - half, y, band ? '#ff8a7f' : '#fff', 0.75, 1);
+            px(c + half - 1.5, y, band ? '#b8473d' : '#d9d2c4', 1.5, 1);
+          }
+          // Window with an egg, plate, door.
+          px(c - 1.5, 15, INK, 3, 3); px(c - 1, 15.5, eggs ? '#fbf1dc' : '#2a2433', 2, 2);
+          px(c - 6.5, 22.5, INK, 13, 3); px(c - 6, 23, '#f7f3ea', 12, 2); letters(px, 'MY FLOCK', c - 6, 23.25, 12, INK, 0.3);
+          px(c - 2, 29, INK, 4, 6); px(c - 1.5, 29.5, '#5a3a22', 3, 5.5); px(c - 1.5, 29.5, '#7a5232', 0.5, 5.5);
+          // Rocks and waves.
+          px(1, 35, INK, 22, 4);
+          for (let x = 1.5, k = 0; x < 22.5; x += 2.5, k++) px(x, 35.5 + (k % 2) * 0.5, ['#6c7586', '#8590a4', '#5a636e'][k % 3], 2.25, 3);
+          for (let x = -1; x < 25; x += 2) { const up = Math.sin(t / 300 + x) > 0; px(x, 37.5 + (up ? 0 : 0.5), '#4fa3ff', 1.5, 0.5); px(x + (up ? 0.5 : 0), 37 + (up ? 0 : 0.5), '#bfe0ff', 0.5, 0.5); }
+        },
+        sign(ctx, x, y, w, h, who, what, c) {
+          // A navy sea-board: rope border, brass corners, a life-ring badge for the name.
+          ctx.fillStyle = INK; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+          ctx.fillStyle = '#1f3557'; ctx.fillRect(x, y, w, h);
+          for (let k = 0; k < w; k += 8) { ctx.fillStyle = k % 16 ? '#d8c08a' : '#b89a5c'; ctx.fillRect(x + k, y, 6, 4); ctx.fillRect(x + k, y + h - 4, 6, 4); }
+          for (let k = 0; k < h; k += 8) { ctx.fillStyle = k % 16 ? '#d8c08a' : '#b89a5c'; ctx.fillRect(x, y + k, 4, 6); ctx.fillRect(x + w - 4, y + k, 4, 6); }
+          for (const [rx, ry] of [[0, 0], [w - 8, 0], [0, h - 8], [w - 8, h - 8]]) { ctx.fillStyle = '#e0b04a'; ctx.fillRect(x + rx, y + ry, 8, 8); }
+          tag(ctx, x + 14, y + 12, who, '#e85a4f', '#fff', INK);
+          words(ctx, x + 14, y + 36, w - 28, what, '#f3f0e6');
+        },
+        rope: '#d8c08a',
+      },
+
+      // ---- UFO (new): a saucer on landing legs, glass dome, running lights that chase while chats work.
+      // ---- UFO, version 3: it hovers instead of standing on legs. A bird pilot waves from the dome, the rim lights chase
+      // while chats work, and the tractor beam (its door) lights up bright when one needs you, with an egg floating in it.
+      ufo: {
+        name: 'UFO', note: 'A hovering saucer with a bird pilot. Lights chase while chats work; the tractor beam shines when one needs you.',
+        draw(px, s) {
+          const { t, working, needs, eggs } = s;
+          const c = 12, hv = working || needs ? Math.round(Math.sin(t / 450) * 2) / 2 : 0;
+          // Ground: grass with a glowing landing ring and the saucer's shadow.
+          px(0, 35.5, INK, 24, 3.5); px(0.5, 36, '#5f8f4e', 23, 1); px(0.5, 37, '#4b7540', 23, 2);
+          px(c - 7, 35.5, needs ? '#bff3ff' : '#7fd0e8', 14, 0.5); px(c - 5, 36, 'rgba(30,30,50,.35)', 10 - hv, 0.5);
+          // Tractor beam: soft while working, bright and pulsing when one needs you, with light moving down it.
+          if (working || needs) {
+            const a = needs ? 0.42 + Math.sin(t / 200) * 0.12 : 0.16;
+            for (let y = 19; y < 35.5; y += 0.5) { const half = 2 + (y - 19) * 0.33; px(c - half, y, `rgba(160,240,255,${a})`, half * 2, 0.5); }
+            for (let k = 0; k < 3; k++) { const y = 19 + ((t / 40 + k * 5.5) % 16.5), half = 2 + (y - 19) * 0.33; px(c - half, y, `rgba(255,255,255,${needs ? 0.55 : 0.3})`, half * 2, 0.5); }
+            if (eggs) { const ey = 29 - Math.abs(Math.sin(t / 600)) * 3; px(c - 1, ey, INK, 2.5, 3); px(c - 0.5, ey + 0.5, '#fbf1dc', 1.5, 2); px(c - 0.5, ey + 0.5, '#fff', 0.5, 0.5); }
+          }
+          // Antenna with a blinking tip.
+          px(c - 0.25, 0.5 + hv, INK, 0.5, 3); px(c - 0.75, 0 + hv, (Math.floor(t / 500) % 2 && working) || needs ? '#ff5252' : '#ffd23f', 1.5, 1);
+          // Glass dome with the pilot: a small yellow bird in goggles that waves.
+          for (let y = 3; y <= 11; y++) { const half = Math.sqrt(Math.max(0, 64 - (y - 11) ** 2)); px(c - half - 0.5, y + hv, INK, half * 2 + 1, 1); px(c - half, y + hv, needs ? '#d6f7ff' : '#a9e1f2', half * 2, 1); }
+          px(c - 5, 5.5 + hv, '#fff', 1, 2); px(c - 4, 4.5 + hv, '#fff', 1, 1);
+          px(c - 2, 6.5 + hv, INK, 4, 4.5); px(c - 1.5, 7 + hv, '#ffd23f', 3, 4); px(c - 1.5, 7.5 + hv, '#3d3352', 3, 1); px(c - 1, 7.5 + hv, '#8fe3ff', 0.75, 0.75); px(c + 0.5, 7.5 + hv, '#8fe3ff', 0.75, 0.75);
+          px(c + 1.5, 9 + hv, '#ff9d2e', 1, 0.5);
+          const wave = working || needs ? Math.round(Math.sin(t / 180)) : 0; px(c - 3, 8 + hv + wave * 0.5, INK, 1.5, 1.5); px(c - 2.75, 8.25 + hv + wave * 0.5, '#ffd23f', 1, 1);
+          // Saucer: a wide disc with a band of portholes and chasing rim lights.
+          for (let y = 11; y <= 18; y++) {
+            const half = y <= 14 ? 8 + (y - 11) * 1.4 : 12.2 - (y - 14) * 1.7;
+            px(c - half - 0.5, y + hv, INK, half * 2 + 1, 1);
+            px(c - half, y + hv, y < 13 ? '#e4e8ee' : y < 15 ? '#c3cad6' : '#8f98aa', half * 2, 1);
+          }
+          px(c - 12, 14 + hv, '#5f6b82', 24, 1);
+          for (let k = 0; k < 8; k++) { const on = working ? (Math.floor(t / 130) % 8) === k : needs ? Math.floor(t / 300) % 2 === k % 2 : k % 4 === 0; px(c - 10.5 + k * 3, 14 + hv, on ? (needs ? '#ff5252' : '#ffd23f') : '#4b4560', 1, 1); }
+          px(c - 5, 11.5 + hv, INK, 10, 2); px(c - 4.5, 11.75 + hv, '#2a2433', 9, 1.5); letters(px, 'MY FLOCK', c - 4.5, 12 + hv, 9, '#9fe3f7', 0.25);
+          // The hatch under the saucer, where the beam comes out.
+          px(c - 2.5, 18 + hv, INK, 5, 1); px(c - 2, 18.25 + hv, working || needs ? '#bff3ff' : '#5f6b82', 4, 0.5);
+        },
+        sign(ctx, x, y, w, h, who, what, c) {
+          // A hologram projected from the saucer: deep navy glass, a cyan frame, moving scan lines.
+          ctx.save();
+          ctx.fillStyle = 'rgba(159,216,239,.18)'; ctx.beginPath(); ctx.moveTo(x + w / 2 - 10, y - 26); ctx.lineTo(x + w / 2 + 10, y - 26); ctx.lineTo(x + w, y); ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = 'rgba(16,40,70,.86)'; ctx.fillRect(x, y, w, h);
+          ctx.strokeStyle = '#9fe3f7'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+          ctx.fillStyle = '#9fe3f7'; for (const [cx, cy] of [[x, y], [x + w - 8, y], [x, y + h - 8], [x + w - 8, y + h - 8]]) ctx.fillRect(cx, cy, 8, 8);
+          const scan = (performance.now() / 30) % h; ctx.fillStyle = 'rgba(159,227,247,.14)'; ctx.fillRect(x, y + scan, w, 6);
+          tag(ctx, x + 14, y + 12, who, 'rgba(159,216,239,.25)', '#dff6ff', '#9fe3f7');
+          words(ctx, x + 14, y + 36, w - 28, what, '#e8f9ff', false, true);
+          ctx.restore();
+        },
+        rope: null,
+      },
+
+      // ---- Hot-air balloon (a choice): striped and tethered. The burner flames and it lifts a little while chats work;
+      // when one needs you the flame roars and a red pennant waves on the basket.
+      balloon: {
+        name: 'Balloon', note: 'A striped hot-air balloon on a tether. It lifts while chats work; the burner roars when one needs you.',
+        draw(px, s) {
+          const { t, working, needs, eggs } = s;
+          const c = 12, lift = working || needs ? -1 + Math.round(Math.sin(t / 700) * 2) / 2 : 0;
+          // Ground and the tether stake.
+          px(0, 35.5, INK, 24, 3.5); px(0.5, 36, '#6c9a52', 23, 1); px(0.5, 37, '#567d42', 23, 2);
+          px(19, 34, INK, 1.5, 2); for (let y = 33 + lift; y < 34; y += 0.5) px(17 + (y - 33) * 2, y, '#c8b48a', 0.5, 0.5);
+          // Envelope: rounded top, tapering down, six coloured gores with shade on the right.
+          const cols = ['#ff7a59', '#fff4dc', '#ffd23f', '#ff7a59', '#fff4dc', '#ffd23f'];
+          for (let y = 0; y <= 21; y++) {
+            const half = y <= 10 ? Math.sqrt(Math.max(0, 110 - (y - 10.5) ** 2)) : 10.5 - (y - 10) * 0.7;
+            if (half <= 0.5) continue;
+            const L = c - half, yy = y + lift;
+            px(L - 0.5, yy, INK, half * 2 + 1, 1);
+            for (let x = L; x < c + half; x += 0.5) {
+              const g = Math.min(5, Math.floor(((x - L) / (half * 2)) * 6));
+              px(x, yy, cols[g], 0.5, 1);
+            }
+            px(c + half - 1.5, yy, 'rgba(60,30,40,.18)', 1.5, 1); px(L, yy, 'rgba(255,255,255,.35)', 0.5, 1);
+          }
+          // A ribbon across it with the name.
+          px(c - 7, 11.5 + lift, INK, 14, 2.5); px(c - 6.5, 12 + lift, '#3e6fb0', 13, 1.5); letters(px, 'MY FLOCK', c - 6.5, 12.2 + lift, 13, '#fff', 0.25);
+          // Ropes, burner and flame.
+          for (let y = 21; y < 27; y += 0.5) { px(c - 3 + (y - 21) * 0.3, y + lift, '#7a5a3a', 0.5, 0.5); px(c + 2.5 - (y - 21) * 0.3, y + lift, '#7a5a3a', 0.5, 0.5); }
+          px(c - 1.5, 23.5 + lift, INK, 3, 1.5); px(c - 1, 23.75 + lift, '#9aa2b4', 2, 1);
+          if (working || needs) { const f = needs ? 2.5 + Math.abs(Math.sin(t / 90)) : 1 + Math.abs(Math.sin(t / 140)) * 0.8; px(c - 0.75, 23.5 + lift - f, '#ffb23f', 1.5, f); px(c - 0.25, 23.5 + lift - f * 0.6, '#fff2a8', 0.5, f * 0.6); }
+          // Wicker basket with sandbags.
+          px(c - 4.5, 26.5 + lift, INK, 9, 7); px(c - 4, 27 + lift, '#c48a4f', 8, 6); px(c - 4.5, 26.5 + lift, '#8a5a30', 9, 1);
+          for (let y = 28; y < 33; y += 1) for (let x = c - 4 + (y % 2) * 0.5; x < c + 4; x += 1) px(x, y + lift, '#a8703c', 0.5, 0.5);
+          px(c - 6, 28 + lift, INK, 1.5, 2.5); px(c - 5.75, 28.5 + lift, '#d8c49a', 1, 1.5); px(c + 4.5, 28 + lift, INK, 1.5, 2.5); px(c + 4.75, 28.5 + lift, '#d8c49a', 1, 1.5);
+          if (eggs) { px(c - 1, 25.5 + lift, INK, 2.5, 2); px(c - 0.5, 25.75 + lift, '#fbf1dc', 1.5, 1.5); }
+          if (needs) { const fl = Math.round(Math.sin(t / 150)); px(c + 3.5, 23 + lift, INK, 0.5, 4); px(c + 4, 23 + lift + fl * 0.5, '#ff5252', 2, 1); px(c + 6, 23.25 + lift + fl * 0.5, '#ff5252', 1, 0.5); }
+        },
+        sign(ctx, x, y, w, h, who, what, c) {
+          // A cloth banner: cream canvas, stitched edge, striped ends cut in a swallowtail.
+          const tail = (sx, dir) => { ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(sx, y - 3); ctx.lineTo(sx + dir * 26, y - 3); ctx.lineTo(sx + dir * 14, y + h / 2); ctx.lineTo(sx + dir * 26, y + h + 3); ctx.lineTo(sx, y + h + 3); ctx.fill();
+            ctx.fillStyle = '#ff7a59'; ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(sx + dir * 20, y); ctx.lineTo(sx + dir * 9, y + h / 2); ctx.lineTo(sx + dir * 20, y + h); ctx.lineTo(sx, y + h); ctx.fill(); };
+          tail(x, -1); tail(x + w, 1);
+          ctx.fillStyle = INK; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+          ctx.fillStyle = '#fff4dc'; ctx.fillRect(x, y, w, h);
+          ctx.fillStyle = '#ffd23f'; ctx.fillRect(x, y, w, 5); ctx.fillStyle = '#ff7a59'; ctx.fillRect(x, y + h - 5, w, 5);
+          ctx.fillStyle = '#d8c49a'; for (let k = 6; k < w - 6; k += 8) { ctx.fillRect(x + k, y + 9, 4, 1.5); ctx.fillRect(x + k, y + h - 11, 4, 1.5); }
+          tag(ctx, x + 14, y + 16, who, c, '#fff', INK);
+          words(ctx, x + 14, y + 40, w - 28, what, '#2a2433');
+        },
+        rope: '#7a5a3a',
+      },
+
+      // ---- Windmill (a choice): a plaster mill in a tulip field. Its sails turn while chats work; a red flag goes up on
+      // the cap when one needs you.
+      windmill: {
+        name: 'Windmill', note: 'A little mill in a tulip field. Its sails turn while chats work; a red flag goes up when one needs you.',
+        draw(px, s) {
+          const { t, working, needs, eggs } = s;
+          const c = 12;
+          // Ground with tulips.
+          px(0, 35.5, INK, 24, 3.5); px(0.5, 36, '#6c9a52', 23, 3);
+          for (let k = 0; k < 8; k++) { const tx = 0.5 + k * 3 + (k > 3 ? 1.5 : 0); if (Math.abs(tx - c) < 3) continue; px(tx + 0.25, 34.5, '#3f6b34', 0.5, 1.5); px(tx, 33.5, ['#ff5d6c', '#ffd23f', '#ff8fb1'][k % 3], 1, 1); }
+          // Tower: plaster, tapering, with a timber gallery.
+          for (let y = 13; y < 35.5; y++) { const half = 5 + (y - 13) * 0.14; px(c - half - 0.5, y, INK, half * 2 + 1, 1); px(c - half, y, '#f3e8d2', half * 2, 1); px(c + half - 1.5, y, '#dccbaa', 1.5, 1); }
+          px(c - 8, 22, INK, 16, 1.5); px(c - 7.5, 22.25, '#8a5a30', 15, 0.75); for (let x = c - 7; x < c + 7; x += 2) px(x, 23.5, '#8a5a30', 0.5, 1.5);
+          // Window and door.
+          px(c - 1.5, 16, INK, 3, 3.5); px(c - 1, 16.5, working ? '#ffe39a' : '#9cc4dc', 2, 2.5); px(c - 0.25, 16.5, INK, 0.5, 2.5);
+          px(c - 2, 29.5, INK, 4, 6); px(c - 1.5, 30, '#4f7fb0', 3, 5.5); px(c - 1.5, 30, '#6f9fd0', 0.5, 5.5); px(c + 0.75, 32.5, '#ffd23f', 0.5, 0.5);
+          px(c - 5, 25.5, INK, 10, 2.5); px(c - 4.5, 26, '#fff', 9, 1.5); letters(px, 'MY FLOCK', c - 4.5, 26.2, 9, '#2f5f9a', 0.25);
+          if (eggs) { px(c + 3, 20.5, INK, 2, 1.5); px(c + 3.25, 20.75, '#fbf1dc', 1.5, 1); }
+          // Cap: a rounded thatch roof.
+          for (let y = 8; y <= 13; y++) { const half = Math.sqrt(Math.max(0, 36 - (13 - y) ** 2)) * 1.05; px(c - half - 0.5, y, INK, half * 2 + 1, 1); px(c - half, y, y % 2 ? '#7a5a3a' : '#8f6a44', half * 2, 1); }
+          // Flag when one needs you.
+          if (needs) { const fl = Math.round(Math.sin(t / 140)); px(c - 0.25, 3, INK, 0.5, 5); px(c + 0.25, 3 + fl * 0.5, '#ff5252', 3, 1.5); }
+          // Sails: four lattice blades round the hub, turning while chats work.
+          const a0 = working || needs ? t / 700 : 0.35;
+          for (let k = 0; k < 4; k++) {
+            const a = a0 + k * Math.PI / 2, ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux;
+            for (let r = 1.5; r <= 11; r += 0.5) {
+              px(c + ux * r - 0.25, 10.5 + uy * r - 0.25, '#6d4a2a', 0.5, 0.5);
+              if (r > 3) for (let q = 0.75; q <= 3; q += 0.5) px(c + ux * r + vx * q - 0.25, 10.5 + uy * r + vy * q - 0.25, (Math.round(r * 2) % 3 === 0 || q > 2.6) ? '#6d4a2a' : '#fff8ea', 0.5, 0.5);
+            }
+          }
+          disc(px, c, 10.5, 1, '#3d3352', INK);
+        },
+        sign(ctx, x, y, w, h, who, what, c) {
+          // A painted blue-and-white tile board.
+          ctx.fillStyle = INK; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+          ctx.fillStyle = '#2f5f9a'; ctx.fillRect(x, y, w, h);
+          ctx.fillStyle = '#fbf8f1'; ctx.fillRect(x + 6, y + 6, w - 12, h - 12);
+          ctx.fillStyle = '#2f5f9a';
+          for (const [cx, cy, dx, dy] of [[x + 6, y + 6, 1, 1], [x + w - 6, y + 6, -1, 1], [x + 6, y + h - 6, 1, -1], [x + w - 6, y + h - 6, -1, -1]]) {
+            ctx.fillRect(cx + (dx > 0 ? 0 : -10), cy + (dy > 0 ? 0 : -3), 10, 3); ctx.fillRect(cx + (dx > 0 ? 0 : -3), cy + (dy > 0 ? 0 : -10), 3, 10); ctx.fillRect(cx + dx * 5 - 1.5, cy + dy * 5 - 1.5, 3, 3);
+          }
+                tag(ctx, x + 16, y + 14, who, c, '#fff', INK);
+          words(ctx, x + 16, y + 38, w - 32, what, '#1f3557');
+        },
+        rope: '#2f5f9a',
+      },
+
+      // ---- Treehouse (a choice): a little house up in a leafy tree, a rope ladder for its door. A lantern glows and
+      // the leaves rustle while chats work; the porch bell rings when one needs you.
+      treehouse: {
+        name: 'Treehouse', note: 'A house up in a leafy tree. The lantern glows while chats work; the porch bell rings when one needs you.',
+        draw(px, s) {
+          const { t, working, needs, eggs } = s;
+          const c = 12;
+          // Ground and roots.
+          px(0, 35.5, INK, 24, 3.5); px(0.5, 36, '#6c9a52', 23, 3); px(c - 4, 34.5, '#6d4a2a', 2, 1); px(c + 2, 34.5, '#6d4a2a', 2, 1);
+          // Trunk with bark.
+          px(c - 2.5, 20, INK, 5, 16); px(c - 2, 20, '#8a5a30', 4, 16); for (let y = 21; y < 35; y += 2.5) px(c - 1 + (y % 2), y, '#6d4a2a', 1, 1.5); px(c - 2, 20, '#a8703c', 0.75, 16);
+          // Canopy: overlapping leaf blobs, rustling while chats work.
+          const rus = working || needs ? Math.round(Math.sin(t / 260)) * 0.5 : 0;
+          for (const [lx, ly, r, col] of [[4, 8, 4, '#4f8a4a'], [20, 8, 4, '#4f8a4a'], [8, 4, 4.5, '#5e9e52'], [16, 4, 4.5, '#5e9e52'], [12, 3, 4, '#6fb35e']]) disc(px, lx + rus * (lx < c ? -1 : 1), ly, r, col, INK);
+          for (const [lx, ly] of [[6, 2], [15, 1.5], [19, 6], [3, 7], [10, 5]]) px(lx + rus, ly, '#9bd47f', 1, 1);
+          // The house: planks, a red roof, a round lit window.
+          for (let y = 6; y <= 11; y++) { const half = 2 + (y - 6) * 1.4; px(c - half - 0.5, y, INK, half * 2 + 1, 1); px(c - half, y, y % 2 ? '#c8453a' : '#e05a4a', half * 2, 1); }
+          px(c - 7, 11.5, INK, 14, 9); for (let y = 12; y < 20; y += 2) { px(c - 6.5, y, '#d9a35f', 13, 1.5); px(c - 6.5, y + 1.5, '#a8733c', 13, 0.5); }
+          disc(px, c - 3, 15, 1.5, working ? '#ffe39a' : '#9cc4dc', INK);
+          px(c + 1.5, 13.5, INK, 3.5, 6.5); px(c + 2, 14, '#6d3a2d', 2.5, 6); px(c + 4, 17, '#ffd23f', 0.5, 0.5);
+          px(c - 5.5, 18, INK, 7, 2); px(c - 5, 18.25, '#fff8ea', 6, 1.5); letters(px, 'MY FLOCK', c - 5, 18.45, 6, INK, 0.2);
+          if (eggs) { px(c - 6, 10, INK, 3, 2); px(c - 5.5, 10.25, '#fbf1dc', 2, 1.5); }
+          // Porch and the rope ladder down to the ground.
+          px(c - 8, 20, INK, 16, 1.5); px(c - 7.5, 20.25, '#8a5a30', 15, 0.75);
+          for (let y = 21.5; y < 35.5; y += 0.5) { px(c + 4, y, '#c8b48a', 0.5, 0.5); px(c + 7, y, '#c8b48a', 0.5, 0.5); }
+          for (let y = 23; y < 35; y += 2.5) px(c + 4, y, '#8a5a30', 3.5, 0.5);
+          // Lantern on a branch, and the porch bell.
+          px(c - 11, 15, '#6d4a2a', 4, 0.75); const sw = working ? Math.round(Math.sin(t / 500)) * 0.5 : 0;
+          px(c - 10 + sw, 15.75, INK, 0.5, 1.5); px(c - 10.75 + sw, 17, INK, 2, 2.5); px(c - 10.25 + sw, 17.5, working ? '#ffe39a' : '#c9a86a', 1, 1.5);
+          if (working) px(c - 12 + sw, 16.5, 'rgba(255,220,120,.25)', 4.5, 4);
+          const ring = needs ? Math.round(Math.sin(t / 90)) * 0.5 : 0;
+          px(c + 6.5, 12, '#6d4a2a', 0.5, 2); px(c + 5.75 + ring, 14, INK, 2, 2); px(c + 6.25 + ring, 14.25, '#ffd23f', 1, 1.5);
+          if (needs) { px(c + 8.5, 13.5, '#fff', 1, 0.5); px(c + 8.5, 15, '#fff', 1, 0.5); px(c + 9, 14.25, '#fff', 1, 0.5); }
+        },
+        sign(ctx, x, y, w, h, who, what, c) {
+          // A bark board framed by crossed twigs, with leaves at the corners.
+          ctx.fillStyle = INK; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+          ctx.fillStyle = '#8a5a30'; ctx.fillRect(x, y, w, h);
+          ctx.fillStyle = '#f3e6c8'; ctx.fillRect(x + 7, y + 7, w - 14, h - 14);
+          ctx.fillStyle = '#6d4a2a'; ctx.fillRect(x - 8, y + 2, 20, 4); ctx.fillRect(x + w - 12, y + h - 6, 20, 4); ctx.fillRect(x + w - 12, y + 2, 20, 4); ctx.fillRect(x - 8, y + h - 6, 20, 4);
+          ctx.fillStyle = '#5e9e52'; for (const [lx, ly] of [[x - 6, y - 6], [x + w - 2, y - 6], [x - 6, y + h - 2], [x + w - 2, y + h - 2]]) { ctx.fillRect(lx, ly, 8, 8); ctx.fillStyle = '#9bd47f'; ctx.fillRect(lx + 2, ly + 2, 3, 3); ctx.fillStyle = '#5e9e52'; }
+          tag(ctx, x + 16, y + 15, who, c, '#fff', INK);
+          words(ctx, x + 16, y + 39, w - 32, what, '#2a1a10');
+        },
+        rope: '#8a5a30',
+      },
+    };
+
+    // The name tag and the words on every sign.
+    function tag(ctx, x, y, text, bg, fg, line, mono) {
+      ctx.font = mono ? '13px "VT323", monospace' : '700 11px "Silkscreen", monospace';
+      const w = ctx.measureText(text).width + 12;
+      ctx.fillStyle = line; ctx.fillRect(x - 2, y - 2, w + 4, 20);
+      ctx.fillStyle = bg; ctx.fillRect(x, y, w, 16);
+      ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 6, y + 8.5);
     }
-  }
-  function egg(px, x, y) { px(x + 1, y, INK, 2, 1); px(x, y + 1, INK, 1, 2); px(x + 3, y + 1, INK, 1, 2); px(x + 1, y + 1, '#fbf1dc', 2, 2); px(x + 1, y + 1, '#ffffff', 1, 1); px(x + 1, y + 3, INK, 2, 1); }
-
-  // 1. Honey wood: boards in three honey shades, a layered slate roof, a cream round door.
-  function drawHoney(px, o) {
-    const { hx, W, cx, eggs } = o;
-    const wx = hx + 1, wr = W - 1;
-    px(wx, 10, INK, wr - wx + 1, 27);
-    const tones = ['#d8a262', '#c8914f', '#e2b273', '#cf9858'];
-    for (let x = wx + 1; x < wr; x++) {
-      const board = Math.floor((x - wx - 1) / 4), edge = (x - wx - 1) % 4;
-      px(x, 11, tones[board % 4], 1, 25);
-      if (edge === 0) px(x, 11, '#efc88f', 1, 25);
-      if (edge === 3) px(x, 11, '#a8733c', 1, 25);
+    function wrap(ctx, w, text, mono) {
+      ctx.font = mono ? '26px "VT323", monospace' : '600 20px "Inter", sans-serif';
+      const out = []; let line = '';
+      for (const word of text.split(' ')) { const next = line ? line + ' ' + word : word; if (ctx.measureText(next).width > w && line) { out.push(line); line = word; } else line = next; }
+      out.push(line);
+      if (out.length > 4) { out.length = 4; out[3] = out[3].replace(/\s*\S*$/, '') + '…'; }
+      return out;
     }
-    px(wx + 1, 11, '#8f5f2e', wr - wx - 1, 1);
-    px(wx - 1, 36, INK, wr - wx + 3, 2); px(wx, 36, '#a8733c', wr - wx + 1, 1);
-    const slate = ['#5d6a80', '#4b5566', '#3b4352'];
-    for (let y = 0; y <= 10; y++) {
-      const half = Math.min(14, 1 + y * 1.3), x1 = Math.round(cx - half), x2 = Math.min(W, Math.round(cx + half));
-      px(x1, y, INK, x2 - x1, 1);
-      if (y >= 1 && y <= 9 && x2 - x1 > 2) { px(x1 + 1, y, slate[Math.floor(y / 3) % 3], x2 - x1 - 2, 1); px(x1 + 1, y, '#7d8aa0', 1, 1); if (y % 3 === 2) px(x1 + 1, y, '#323946', x2 - x1 - 2, 1); }
+    function words(ctx, x, y, w, text, color, mono, glow) {
+      const out = wrap(ctx, w, text, mono);
+      ctx.fillStyle = color; ctx.textBaseline = 'top';
+      ctx.save(); if (glow) { ctx.shadowColor = '#4fd0ff'; ctx.shadowBlur = 6; }
+      out.forEach((l, k) => ctx.fillText(l, x, y + k * 27));
+      ctx.restore();
     }
-    disc(px, Math.round(cx), 17, 3, '#2a2433', INK, '#fff1d6', '#3e3550');
-    if (eggs) egg(px, Math.round(cx) - 2, 17);
-    px(wx + 2, 24, INK, wr - wx - 3, 6); px(wx + 3, 25, '#fff8ea', wr - wx - 5, 4); px(wx + 3, 28, '#e8d9bd', wr - wx - 5, 1);
-    letters(px, 'MY FLOCK', wx + 3, 25.5, wr - wx - 5, INK);
-  }
+    return HOMES;
+  })();
 
-  // 2. Rocket: a retro rocket on the screen's edge. Its engine burns while any chat is working.
-  function drawRocket(px, o) {
-    const { hx, W, cx, eggs, t, working } = o;
-    const x0 = hx + 3, x1 = W - 3, c = Math.round(cx);
-    // Nose cone.
-    for (let y = 0; y <= 9; y++) { const half = Math.min(9, 1 + y); px(c - half, y, INK, half * 2, 1); if (y >= 1) { px(c - half + 1, y, y < 4 ? '#e85a4f' : '#f2f4f7', half * 2 - 2, 1); px(c - half + 1, y, y < 4 ? '#ff8a7f' : '#ffffff', 1, 1); } }
-    // Hull.
-    block(px, x0, 9, x1 - x0, 22, '#e4e8ee', '#ffffff', '#b8c0cc');
-    px(x0 + 1, 21, '#e85a4f', x1 - x0 - 2, 2);
-    // Fins.
-    for (let i = 0; i < 6; i++) { px(x0 - 1 - Math.floor(i / 2), 25 + i, INK); px(x0 - Math.floor(i / 2), 25 + i, '#e85a4f', Math.floor(i / 2) + 1, 1); px(x1 + Math.floor(i / 2), 25 + i, INK); px(x1, 25 + i, '#c8473d', Math.floor(i / 2), 1); }
-    px(x0 - 3, 31, INK, 4, 1); px(x1 - 1, 31, INK, 4, 1);
-    // Porthole door.
-    disc(px, c, 15, 3, '#2a2433', INK, '#9aa4b4', '#3e3550');
-    if (eggs) egg(px, c - 2, 15);
-    // Name plate.
-    px(x0 + 2, 24, INK, x1 - x0 - 4, 5); px(x0 + 3, 25, '#2a2433', x1 - x0 - 6, 3);
-    letters(px, 'MY FLOCK', x0 + 3, 25.2, x1 - x0 - 6, '#f2f4f7');
-    // Engine bell and its flame.
-    px(c - 4, 31, INK, 8, 2); px(c - 3, 31, '#6c7586', 6, 1);
-    if (working) {
-      const f = Math.floor(t / 120) % 3;
-      px(c - 3, 33, '#ffcf3f', 6, 1); px(c - 2, 34, '#ff9a2e', 4, 1 + (f === 1 ? 1 : 0)); px(c - 1, 35 + (f === 1 ? 1 : 0), '#ff5236', 2, 1 + (f === 2 ? 1 : 0));
-    } else { px(c - 2, 33, '#c8d0dc', 4, 1); }
-  }
-
-  // 3. Arcade: a small arcade cabinet. Its screen shows how many tasks got done; eggs go in the coin slot.
-  function drawArcade(px, o) {
-    const { hx, W, eggs, t } = o;
-    const x0 = hx + 2, x1 = W - 1, w = x1 - x0;
-    // Marquee, lit.
-    block(px, x0, 0, w, 8, '#3d3352', '#5d4f7a', '#2a2433');
-    px(x0 + 2, 2, Math.floor(t / 600) % 2 ? '#ffd23f' : '#ffb21f', w - 4, 4);
-    letters(px, 'MY FLOCK', x0 + 2, 2.6, w - 4, '#2a2433');
-    // Cabinet.
-    block(px, x0, 7, w, 30, '#5b3fa0', '#7d5fce', '#3f2a75');
-    // Screen with the count.
-    px(x0 + 2, 9, INK, w - 4, 10); px(x0 + 3, 10, '#0f1a2e', w - 6, 8);
-    for (let y = 10; y < 18; y += 2) px(x0 + 3, y, '#142441', w - 6, 1);
-    letters(px, String(Math.min(eggs, 99)), x0 + 3, 12, w - 6, '#5cf2a6', 1);
-    // Control panel with a stick and two buttons.
-    px(x0 + 1, 20, '#2a2433', w - 2, 3); px(x0 + 1, 20, '#4a3d6b', w - 2, 1);
-    px(x0 + 5, 18, INK, 1, 2); px(x0 + 4, 17, '#e85a4f', 3, 2);
-    px(x1 - 8, 21, '#ffd23f', 2, 1); px(x1 - 5, 21, '#5cf2a6', 2, 1);
-    // Coin slot: finished eggs go in here.
-    px(Math.round(x0 + w / 2) - 2, 26, INK, 4, 5); px(Math.round(x0 + w / 2) - 1, 27, '#ffd23f', 2, 3);
-    px(x0 - 1, 36, INK, w + 2, 2);
-  }
-
-  // 4. Mailbox: a classic post mailbox. Its red flag goes up when a task is done.
-  function drawMailbox(px, o) {
-    const { hx, W, cx, eggs, t } = o;
-    const x0 = hx + 2, x1 = W - 1, w = x1 - x0;
-    // Rounded top.
-    for (let y = 2; y <= 8; y++) { const inset = Math.max(0, 5 - y); px(x0 + inset, y, INK, w - inset * 2, 1); if (y > 2) { px(x0 + inset + 1, y, '#3f7fd1', w - inset * 2 - 2, 1); px(x0 + inset + 1, y, '#6aa4ea', 1, 1); } }
-    block(px, x0, 8, w, 16, '#3f7fd1', '#6aa4ea', '#2c5fa3');
-    // Door with a letter slot.
-    px(x0 + 3, 10, '#2c5fa3', w - 7, 11); px(x0 + 4, 12, INK, w - 9, 2); px(x0 + 4, 12, '#1c2a44', w - 9, 1);
-    if (eggs) egg(px, x0 + 6, 9);
-    letters(px, 'MY FLOCK', x0 + 3, 17, w - 7, '#ffffff');
-    // The post.
-    const pc = Math.round(cx);
-    px(pc - 3, 24, INK, 6, 13); px(pc - 2, 24, '#7d8794', 4, 13); px(pc - 2, 24, '#a9b2be', 1, 13);
-    px(pc - 6, 36, INK, 12, 2); px(pc - 5, 36, '#5a636e', 10, 1);
-    // The flag: up when something got done, with a little wave.
-    if (eggs) {
-      const wave = Math.floor(t / 300) % 2;
-      px(x1, 3, INK, 1, 9); px(x1 + 1, 3, INK, 4, 4); px(x1 + 1, 4, '#e85a4f', 3 + wave, 2);
-    } else {
-      px(x1 - 1, 12, INK, 5, 1); px(x1 + 3, 11, INK, 2, 3); px(x1 + 3, 12, '#e85a4f', 1, 1);
-    }
-  }
-
-  // 5. Lighthouse: red and white stripes. Its lamp sweeps a beam when a chat needs you.
-  function drawLighthouse(px, o) {
-    const { hx, W, cx, eggs, t, needs } = o;
-    const c = Math.round(cx);
-    // Cap and lantern room.
-    px(c - 4, 0, INK, 8, 1); px(c - 5, 1, INK, 10, 2); px(c - 4, 1, '#c8473d', 8, 1);
-    px(c - 5, 3, INK, 10, 6);
-    const lit = needs ? (Math.floor(t / 200) % 2 ? '#fff3b0' : '#ffd23f') : '#ffe8a3';
-    px(c - 4, 4, lit, 8, 4); px(c - 1, 4, INK, 1, 4); px(c + 2, 4, INK, 1, 4);
-    px(c - 7, 9, INK, 14, 2); px(c - 6, 9, '#2a2433', 12, 1);
-    // The beam, sweeping, when a chat needs you.
-    if (needs) {
-      const phase = (t / 900) % 2, toLeft = phase < 1, spread = Math.floor((phase % 1) * 4);
-      for (let i = 1; i <= 14; i++) { const yy = 5 - Math.floor(i * (spread - 1.5) / 6); const xx = toLeft ? c - 5 - i : c + 4 + i; if (xx >= 0 && xx < W) { g_alpha(px, xx, yy, i); } }
-    }
-    // Tapered tower, striped.
-    for (let y = 11; y <= 36; y++) {
-      const half = 4 + Math.floor((y - 11) / 6);
-      px(c - half - 1, y, INK, half * 2 + 2, 1);
-      const stripe = Math.floor((y - 11) / 5) % 2 === 0 ? '#e85a4f' : '#f7f3ea';
-      px(c - half, y, stripe, half * 2, 1); px(c - half, y, Math.floor((y - 11) / 5) % 2 === 0 ? '#ff8a7f' : '#ffffff', 1, 1); px(c + half - 2, y, Math.floor((y - 11) / 5) % 2 === 0 ? '#b8473d' : '#d9d2c4', 2, 1);
-    }
-    // Door, a window with an egg, and the plate.
-    px(c - 2, 31, INK, 4, 6); px(c - 1, 32, '#5a3a22', 2, 5);
-    px(c - 2, 14, INK, 4, 4); px(c - 1, 15, '#2a2433', 2, 2);
-    if (eggs) { px(c - 1, 15, '#fbf1dc', 2, 2); px(c - 1, 15, '#ffffff', 1, 1); }
-    px(c - 8, 24, INK, 16, 5); px(c - 7, 25, '#f7f3ea', 14, 3);
-    letters(px, 'MY FLOCK', c - 7, 25.2, 14, INK);
-    px(c - 10, 36, INK, 20, 2); px(c - 9, 36, '#6c7586', 18, 1);
-  }
-  // A beam square: brighter near the lamp.
-  let beamCtx = null;
-  function g_alpha(px, x, y, i) { if (!beamCtx) return; beamCtx.globalAlpha = Math.max(0.15, 0.7 - i * 0.04); px(x, y, '#fff3b0', 1, 2); beamCtx.globalAlpha = 1; }
-
-
+  // A home's picture: two squares of room above it for chimneys and antennas.
   function drawHouse(canvas, key, eggs, t) {
-    const T = HOMES[key] || HOMES.honey, P = 2, W = HOUSE / P, dpr = window.devicePixelRatio || 1;
-    canvas.width = HOUSE * dpr; canvas.height = ROWS * dpr; canvas.style.width = HOUSE + 'px'; canvas.style.height = ROWS + 'px';
+    const T = HOMES[key] || HOMES.honey, P = 2, dpr = window.devicePixelRatio || 1, H = ROWS + 6;
+    canvas.width = HOUSE * dpr; canvas.height = H * dpr; canvas.style.width = HOUSE + 'px'; canvas.style.height = H + 'px';
     const g = canvas.getContext('2d');
-    g.setTransform(dpr * P, 0, 0, dpr * P, 0, 0); g.clearRect(0, 0, W, ROWS / P);
+    g.setTransform(dpr * P, 0, 0, dpr * P, 0, 3 * dpr * P); g.clearRect(0, -3, HOUSE / P, H / P);
     const px = (x, y, c, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
-    beamCtx = g;
-    T.draw(px, { hx: 0, W, cx: W / 2, eggs, t, working: false, needs: false });
+    T.draw(px, { t, working: true, needs: false, eggs });
   }
+
 
   // ---- The list ----
   function row(r) {
