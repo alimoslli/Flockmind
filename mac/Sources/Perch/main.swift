@@ -84,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var doneLog: [DoneItem] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Installed as Perch.app by an older copy's update: become FlockAgents.app and reopen from there.
+        if Rename.moveIfNeeded() { NSApp.terminate(nil); return }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = birdImage(kind: "chicken", height: 18)
         statusItem.button?.imagePosition = .imageLeft
@@ -724,7 +726,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             task.waitUntilExit()
         }
         if !runsFromApplications {
-            let target = URL(fileURLWithPath: "/Applications/Perch.app")
+            let target = URL(fileURLWithPath: "/Applications/" + Rename.appName)
             let fm = FileManager.default
             if fm.fileExists(atPath: target.path) { try? fm.trashItem(at: target, resultingItemURL: nil) }
             do {

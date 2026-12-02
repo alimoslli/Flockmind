@@ -26,8 +26,8 @@ jobs:
       - name: Keep the app with this run
         uses: actions/upload-artifact@v4
         with:
-          name: Perch
-          path: mac/build/Perch.zip
+          name: FlockAgents
+          path: mac/build/FlockAgents.zip
       - name: Put it on the downloads page
         # Only main publishes; dev builds just check that everything compiles.
         if: github.ref == 'refs/heads/main'
@@ -35,4 +35,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd plugin && zip -qr ../perch-plugin.zip . -x '*.test.mjs')
-          gh release create "v1.1.${{ github.run_number }}" mac/build/Perch.zip perch-plugin.zip --title "Perch 1.1 (build ${{ github.run_number }})" --notes "Perch updates itself from here. The first time, download Perch.zip, open it, and drag Perch to Applications. perch-plugin.zip is the Claude Code plug-in for cloud chats."
+          gh release create "v1.1.${{ github.run_number }}" mac/build/FlockAgents.zip mac/build/Perch.zip perch-plugin.zip --title "FlockAgents 1.1 (build ${{ github.run_number }})" --notes "FlockAgents updates itself from here. The first time, download FlockAgents.zip, open it, and drag FlockAgents to Applications. Perch.zip is the same app for copies from before build 75, which update through it. perch-plugin.zip is the Claude Code plug-in."

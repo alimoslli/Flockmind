@@ -18,7 +18,7 @@ sends anything to an agent.
 
 ## Get it (2 minutes)
 
-1. Download **Perch.zip** from [the latest release](https://github.com/alimoslli/Perch/releases/latest), open it,
+1. Download **FlockAgents.zip** from [the latest release](https://github.com/alimoslli/Perch/releases/latest), open it,
    and drag **FlockAgents** into **Applications**.
 2. Open it. The first time, your Mac may say it's from an unidentified developer: open **System Settings →
    Privacy & Security** and click **Open Anyway**.

@@ -51,7 +51,7 @@ final class Updater {
                   let tag = top["tag_name"] as? String,
                   let newest = Int(tag.split(separator: ".").last ?? ""),
                   let assets = top["assets"] as? [[String: Any]],
-                  let zip = assets.first(where: { ($0["name"] as? String) == "Perch.zip" })?["browser_download_url"] as? String,
+                  let zip = assets.first(where: { ($0["name"] as? String) == "FlockAgents.zip" })?["browser_download_url"] as? String,
                   let zipURL = URL(string: zip), zipURL.host == "github.com" || zipURL.host?.hasSuffix(".githubusercontent.com") == true
             else { return self.finish("Can't reach the downloads page right now.", done) }
             guard newest > self.build else { return self.finish("FlockAgents is up to date (build \(self.build)).", done) }
@@ -68,12 +68,12 @@ final class Updater {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("perch-update-\(newest)")
             try? FileManager.default.removeItem(at: folder)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let zip = folder.appendingPathComponent("Perch.zip")
+            let zip = folder.appendingPathComponent("FlockAgents.zip")
             try? FileManager.default.moveItem(at: file, to: zip)
             guard self.run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path]).ok else {
                 return self.finish("The update couldn't be opened. FlockAgents will try again later.", done)
             }
-            let app = folder.appendingPathComponent("Perch.app")
+            let app = folder.appendingPathComponent(Rename.appName)
             guard self.isPerch(app) else {
                 return self.finish("The update isn't signed as FlockAgents, so it wasn't installed.", done)
             }
@@ -103,15 +103,17 @@ final class Updater {
     }
 
     private func install(_ app: URL, newest: Int, done: ((String) -> Void)?) {
-        let target = URL(fileURLWithPath: "/Applications/Perch.app")
-        let old = FileManager.default.temporaryDirectory.appendingPathComponent("Perch-old-\(build).app")
+        let current = Bundle.main.bundleURL
+        let target = current.deletingLastPathComponent().appendingPathComponent(Rename.appName)
+        let old = FileManager.default.temporaryDirectory.appendingPathComponent("FlockAgents-old-\(build).app")
         try? FileManager.default.removeItem(at: old)
         do {
             // Move this copy aside (it keeps running), put the new one in its place, then open it.
-            try FileManager.default.moveItem(at: target, to: old)
+            try FileManager.default.moveItem(at: current, to: old)
+            if current != target, FileManager.default.fileExists(atPath: target.path) { try? FileManager.default.trashItem(at: target, resultingItemURL: nil) }
             try FileManager.default.copyItem(at: app, to: target)
         } catch {
-            if !FileManager.default.fileExists(atPath: target.path) { try? FileManager.default.moveItem(at: old, to: target) }
+            if !FileManager.default.fileExists(atPath: current.path) { try? FileManager.default.moveItem(at: old, to: current) }
             return finish("The update couldn't be put in Applications. FlockAgents will try again later.", done)
         }
         _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", target.path])

@@ -17,8 +17,7 @@ enum Connectors {
 
     /// The command an app runs on each step.
     static func command(_ app: String) -> String {
-        let path = Bundle.main.bundlePath.hasPrefix("/Applications/") ? "/Applications/Perch.app/Contents/MacOS/Perch" : (Bundle.main.executablePath ?? "Perch")
-        return "\"\(path)\" --report \(app)"
+        "\"\(Rename.program)\" --report \(app)"
     }
 
     private static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: home.appendingPathComponent(path).path) }
@@ -80,7 +79,7 @@ enum Connectors {
                 }
                 root["hooks"] = hooks
             }
-            return ok ? "Connected. Codex wants you to trust a new hook once. If the Codex app doesn't ask you, open Terminal, run: npx @openai/codex  then type /hooks and trust the lines that run Perch.app. The app and Terminal share that choice." : "FlockAgents couldn't change ~/.codex/hooks.json. Is it valid JSON?"
+            return ok ? "Connected. Codex wants you to trust a new hook once. If the Codex app doesn't ask you, open Terminal, run: npx @openai/codex  then type /hooks and trust the lines that run FlockAgents.app. The app and Terminal share that choice." : "FlockAgents couldn't change ~/.codex/hooks.json. Is it valid JSON?"
         case "cursor":
             // Only hooks that can't change what the agent does. Never the "before" ones, which can block or approve.
             let events = ["beforeSubmitPrompt", "postToolUse", "afterShellExecution", "afterFileEdit", "afterMCPExecution", "subagentStop", "stop"]

@@ -3,7 +3,7 @@ import Foundation
 // Perch's own reporter for apps that call a command on each step (their "hooks"): Codex and Cursor.
 // Perch connects them for you (Connectors.swift), and they then run
 //
-//   /Applications/Perch.app/Contents/MacOS/Perch --report codex     (or cursor)
+//   /Applications/FlockAgents.app/Contents/MacOS/Perch --report codex     (or cursor)
 //
 // which reads what the app says it is doing, writes one short report into Perch's folder (Local.swift) and exits.
 // It keeps the same few things as the Claude Code reporter: a state, a kind of work, counts and times. It never keeps

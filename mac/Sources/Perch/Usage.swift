@@ -88,8 +88,7 @@ enum UsageMeter {
     }
 
     static func command() -> String {
-        let path = Bundle.main.bundlePath.hasPrefix("/Applications/") ? "/Applications/Perch.app/Contents/MacOS/Perch" : (Bundle.main.executablePath ?? "Perch")
-        return "\"\(path)\" --statusline"
+        "\"\(Rename.program)\" --statusline"
     }
 
     /// Whether Claude Code's status line runs through FlockAgents now.

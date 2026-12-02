@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Perch.app and Perch.zip for both kinds of Mac (Apple chips and Intel). Needs only Apple's command line tools.
+# Builds FlockAgents.app (FlockAgents.zip) for both kinds of Mac (Apple chips and Intel). Needs only Apple's command line tools.
 # Signed builds keep the Mac permission across updates (see PERCH_SIGN_P12 below).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -68,5 +68,9 @@ else
   codesign --force --deep --sign - build/Perch.app
 fi
 codesign -dr - build/Perch.app 2>&1 | tail -1
+# The app is FlockAgents.app. Perch.zip carries the same signed app under its old name, for copies older than build 75,
+# which update by installing Perch.app; the new build then renames itself (Rename.swift).
 (cd build && ditto -c -k --keepParent Perch.app Perch.zip)
-echo "Built build/Perch.zip"
+rm -rf build/FlockAgents.app && ditto build/Perch.app build/FlockAgents.app
+(cd build && ditto -c -k --keepParent FlockAgents.app FlockAgents.zip)
+echo "Built build/FlockAgents.zip (and build/Perch.zip for older copies)"
