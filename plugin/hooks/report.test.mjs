@@ -120,3 +120,15 @@ test('helpers still out in the background keep the chat working after its turn e
   r = next(r.notes, { hook_event_name: 'SubagentStop' }, 9_000_050)
   assert.deepEqual([r.notes.state, r.notes.helpers, r.notes.eggs], ['done', 0, 3])
 })
+
+test('a question for you or a plan to approve brings the bird to you', async () => {
+  const { next } = await import('./report.mjs')
+  let r = next({}, { hook_event_name: 'UserPromptSubmit' }, 7_000_000)
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'private words' }] } }, 7_000_001)
+  assert.deepEqual([r.send, r.notes.state, r.notes.line], [true, 'needs', 'Has a question for you'])
+  assert.ok(!JSON.stringify(r.notes).includes('private words'))
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/a.ts' } }, 7_000_100)
+  assert.equal(r.notes.state, 'working', 'answered: back to work')
+  r = next(r.notes, { hook_event_name: 'PreToolUse', tool_name: 'ExitPlanMode', tool_input: {} }, 7_000_200)
+  assert.deepEqual([r.notes.state, r.notes.line], ['needs', 'Wants your OK on a plan'])
+})

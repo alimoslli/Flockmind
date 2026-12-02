@@ -6,10 +6,10 @@
 // description, or a fixed phrase. Never a message, a command, a file's contents, or a path.
 //
 // It needs no packages. It never throws and never prints: a failure just means one report is missed.
-import { createReadStream, readFileSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { homedir, tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 const STEP_EVERY_MS = 15_000
 /** How often the chat's name is looked up again (a chat can be renamed). */
@@ -114,6 +114,23 @@ export async function chatTitle(path) {
   return clean(custom || ai || summary).slice(0, 48)
 }
 
+/** The chat's name, from its record, or from an earlier record of the same chat (a chat that restarted in another
+ *  folder keeps the same file name, and only its first record holds the name Claude gave it). */
+export async function chatName(path) {
+  const here = await chatTitle(path)
+  if (here || typeof path !== 'string' || !path) return here
+  try {
+    const projects = dirname(dirname(path)), file = basename(path)
+    for (const folder of readdirSync(projects)) {
+      const other = join(projects, folder, file)
+      if (other === path || !existsSync(other)) continue
+      const found = await chatTitle(other)
+      if (found) return found
+    }
+  } catch {}
+  return ''
+}
+
 /** A cloud session's own id, from the address the session reports to (…/sessions/cse_XXX → session_XXX). */
 export function cloudId(env) {
   const m = /\/sessions\/(?:cse|session)_([A-Za-z0-9]{10,64})(?:[/?#]|$)/.exec(env.CLAUDE_CODE_REMOTE_SDK_URL ?? '')
@@ -150,6 +167,9 @@ export function next(notes, event, now) {
       notePlan(n, event.tool_name, event.tool_input ?? {})
       if (n.task !== before) send = true
       if (event.tool_name === 'Agent' || event.tool_name === 'Task') { n.helpers += 1; send = true }
+      // A question for you, or a plan waiting for your OK: the chat is waiting on you, so its bird comes to you.
+      if (event.tool_name === 'AskUserQuestion') { n.state = 'needs'; n.line = 'Has a question for you'; send = true }
+      if (event.tool_name === 'ExitPlanMode') { n.state = 'needs'; n.line = 'Wants your OK on a plan'; send = true }
       if (!wasWorking || now - n.sentAt >= STEP_EVERY_MS) send = true
       break
     }
@@ -176,6 +196,9 @@ export function next(notes, event, now) {
       n.eggs += 1; n.line = 'A helper finished'; send = true
       // The chat's own turn ended while helpers worked on: it is done when the last one comes back.
       if (n.turnOver && n.helpers === 0) Object.assign(n, { state: 'done', line: '', task: '', jobs: [], turnOver: false })
+      break
+    case 'PermissionRequest':
+      n.state = 'needs'; n.line = 'Needs your OK'; send = true
       break
     case 'Notification':
       // Only "it needs your OK" counts. A plain "waiting for you" is what done already says.
@@ -209,7 +232,7 @@ async function main() {
   const result = next(notes, event, now)
   // The chat's name, so Perch can say which chat a bird is. Looked up now and then, not on every step.
   if (result.send && (!result.notes.title || now - (result.notes.titleAt ?? 0) >= TITLE_EVERY_MS)) {
-    const title = await chatTitle(event.transcript_path)
+    const title = await chatName(event.transcript_path)
     if (title) result.notes.title = title
     result.notes.titleAt = now
   }

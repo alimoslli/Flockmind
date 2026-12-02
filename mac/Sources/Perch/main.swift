@@ -426,7 +426,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var line: String
         switch agent.state {
         case .needsYou:
-            mood = .needsYou; line = "Needs your OK · tap me"
+            mood = .needsYou
+            // What it is waiting on, in its own words: a question, a plan to approve, or a permission.
+            line = (agent.step.isEmpty || agent.step == "Needs your OK" ? "Needs your OK" : agent.step) + " · tap me"
         case .working:
             let habits: [Mood] = [.working, .working, .peck, .working, .hum]
             mood = habits[Int(now.timeIntervalSinceReferenceDate / 2.6) % habits.count]
