@@ -6,7 +6,7 @@ import AppKit
 
 final class Updater {
     /// The public downloads page's newest build.
-    private let latest = URL(string: "https://api.github.com/repos/alimoslli/Perch/releases/latest")!
+    private let latest = URL(string: "https://api.github.com/repos/alimoslli/Flockmind/releases/latest")!
     /// The fingerprint of Perch's own signing certificate. A download signed with anything else is never installed.
     private let pinnedCertificate = "36ab8b6bc82bc6cb92040f70bf1553f44167953a"
     /// Once Perch has an Apple developer account, builds are signed with its Developer ID instead. This build only

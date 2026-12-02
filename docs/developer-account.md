@@ -15,7 +15,7 @@ switch, in order. Order matters: installed copies only accept an update signed b
 
 ## 2. Tell GitHub who Perch is (first, alone)
 
-In github.com/alimoslli/Perch → Settings → Secrets and variables → Actions:
+In github.com/alimoslli/Flockmind → Settings → Secrets and variables → Actions:
 
 - **Variables** tab: `PERCH_TEAM_ID` = your Team ID.
 

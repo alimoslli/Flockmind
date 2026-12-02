@@ -18,11 +18,18 @@ sends anything to an agent.
 
 ## Get it (2 minutes)
 
-1. Download **Flockmind.zip** from [the latest release](https://github.com/alimoslli/Perch/releases/latest), open it,
-   and drag **Flockmind** into **Applications**.
-2. Open it. The first time, your Mac may say it's from an unidentified developer: open **System Settings →
-   Privacy & Security** and click **Open Anyway**.
-3. Flockmind shows a short welcome. Pick a home, tap **Connect** next to each AI you use, and you're done.
+1. Download **Flockmind.zip** from [the latest release](https://github.com/alimoslli/Flockmind/releases/latest) (under
+   **Assets**). Open the zip in your Downloads and drag **Flockmind** into **Applications**.
+2. Open Flockmind. The first time, your Mac says Apple could not check it, because Flockmind isn't from the App Store
+   yet: click **Done**. Then open **System Settings → Privacy & Security**, scroll down to "Flockmind was blocked",
+   click **Open Anyway** and enter your Mac's password. Your Mac only asks this once.
+3. Flockmind shows a short welcome, three steps:
+   - **Meet your flock:** pick a home for your birds.
+   - **Connect your AI:** tap **Add the plug-in** for Claude Code (it copies one line: paste it into Terminal and press
+     Return), or **Connect** next to Codex, Cursor or Gemini CLI.
+   - **Know which chat you're in** (optional): tap **Allow**, then turn on **Flockmind** in **System Settings →
+     Privacy & Security → Accessibility**. This lets the bird of the chat you have open sit with you.
+4. Click **Start**. Your birds' home appears on the edge of your screen.
 
 Flockmind keeps itself up to date. The version is in the menu under the little bird at the top of your screen.
 
@@ -78,7 +85,7 @@ version of itself (from this page), plus your own relay if you set up cloud chat
 - `server/`: the relay for cloud chats (one Vercel function).
 - `docs/developer-account.md`: switching to Apple-notarized builds.
 
-Install the plug-in from a terminal: `claude plugin marketplace add alimoslli/Perch` then
+Install the plug-in from a terminal: `claude plugin marketplace add alimoslli/Flockmind` then
 `claude plugin install perch@perch`.
 
 ## Shortcuts

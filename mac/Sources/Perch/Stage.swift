@@ -173,6 +173,8 @@ final class HomeView: NSView {
     private var perchReach: CGFloat { shownLength + theme.perchAt.x * 2 }
     /// The signboard as last drawn, and whose words it shows (a click on it opens that chat).
     private var signRect: CGRect?
+    /// The bottom of the sign while it hangs down (the nest list opens under it), else nil.
+    var signBottom: CGFloat? { signRect?.maxY }
     private var signBird: String?
     /// How far the sign is rolled down (0 rolled up, 1 all the way down).
     private var roll: CGFloat = 0
@@ -1106,11 +1108,16 @@ final class Stage {
         panel.setContentSize(size)
         panel.contentView = view
         view.onClose = { [weak panel] in panel?.orderOut(nil) }
-        let nest = onScreen(CGPoint(x: home.nestRect.midX, y: home.nestRect.maxY))
+        // It opens under the home, below the "done" count (and below the sign while one hangs down), lined up with the
+        // house's outer side, so it never covers the birds on the perch.
+        var below = home.nestRect.maxY + 3 + 16 + 8
+        if let sign = home.signBottom { below = max(below, sign + 8) }
+        let house = home.houseRect
+        let top = onScreen(CGPoint(x: side == .left ? house.minX : house.maxX, y: below))
         let area = NSScreen.main?.visibleFrame ?? .zero
-        var x = side == .left ? nest.x + 30 : nest.x - size.width - 30
+        var x = side == .left ? top.x : top.x - size.width
         x = min(max(x, area.minX + 8), area.maxX - size.width - 8)
-        let y = min(max(nest.y - size.height / 2, area.minY + 8), area.maxY - size.height - 8)
+        let y = min(max(top.y - size.height, area.minY + 8), area.maxY - size.height - 8)
         panel.setFrameOrigin(CGPoint(x: x, y: y))
         panel.orderFrontRegardless()
         nestPanel = panel
