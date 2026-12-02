@@ -361,7 +361,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                      lastActive: state == .working || state == .thinking ? report.since : report.at, eggs: report.eggs, helpers: report.helpers,
                      task: state == .working || state == .thinking || state == .needsYou ? report.task : "",
                      jobs: state == .working || state == .thinking ? report.jobs : [], finished: report.finished ?? [], summary: report.summary ?? "",
-                     resets: state == .limited ? resetsWords(report.resets ?? "") : "")
+                     resets: state == .limited ? resetsWords(report.resets ?? "") : "",
+                     answered: report.state == "needs" && state == .finished)
     }
 
     private func isoMoment(_ text: String) -> Date? {
@@ -597,7 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let what = !agent.task.isEmpty ? Plain.say(agent.task, max: 40) : (started ? "Thinking" : "Still working")
             line = minutes >= 1 ? "\(what) · \(minutes) min" : what
         case .finished:
-            mood = now.timeIntervalSince(agent.lastActive) < 20 ? .done : .waiting
+            mood = now.timeIntervalSince(agent.lastActive) < 20 && !agent.answered ? .done : .waiting
             // Ready to judge: what the chat says happened, in its own one plain line.
             line = agent.summary.isEmpty ? "Your turn" : agent.summary
         case .resting:
@@ -625,7 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let needy = all.filter { $0.state == .needsYou }
         let resting = all.filter { agent in
             guard agent.id != you?.id, agent.state != .needsYou else { return false }
-            return agent.state == .working || agent.state == .thinking || agent.state == .limited || (agent.state == .finished && now.timeIntervalSince(agent.lastActive) < 20)
+            return agent.state == .working || agent.state == .thinking || agent.state == .limited || (agent.state == .finished && !agent.answered && now.timeIntervalSince(agent.lastActive) < 20)
         }
         let fits = max(1, Int((stage.home.perchLength - 14) / 50))
         stage.chatWindow = open.first(where: { $0.isFront && $0.key == frontKey })?.windowFrame
@@ -807,7 +808,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch agent.state {
             case .needsYou: line = agent.task.isEmpty ? "Waiting for your OK" : "Waiting for your OK · \(agent.task)"
             case .resting: line = now.timeIntervalSince(agent.lastActive) < 3600 ? "Resting · \(ago(agent.lastActive))" : "Last used \(ago(agent.lastActive))"
-            case .finished: line = agent.summary.isEmpty ? "Done \(ago(agent.lastActive)). Your turn" : agent.summary
+            case .finished: line = agent.answered ? "Your turn" : agent.summary.isEmpty ? "Done \(ago(agent.lastActive)). Your turn" : agent.summary
             default: line = bird.line
             }
             return ["id": agent.id, "name": agent.title, "kind": bird.kind, "mood": self.moodName(agent.state), "line": line,

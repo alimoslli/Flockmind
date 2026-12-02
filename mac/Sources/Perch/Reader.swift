@@ -36,6 +36,8 @@ struct Agent {
     var summary: String = ""
     /// When its usage limit lifts, in plain words ("5:00 PM", "5pm"), or "".
     var resets: String = ""
+    /// It asked you something and you looked: its turn is over, but nothing was finished, so it's "Your turn", never "Done".
+    var answered = false
 }
 
 private let freshSeconds: TimeInterval = 120

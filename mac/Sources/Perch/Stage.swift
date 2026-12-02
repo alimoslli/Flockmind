@@ -876,8 +876,8 @@ final class Stage {
         for (id, f) in flyers where !wanted.contains(id) {
             flyers[id] = nil
             asking.remove(id)
-            // A bird that needed you and got its answer flies home; any other just goes.
-            if f.view.bird.needs && !hidden { sendHome(id, f) } else { f.panel.orderOut(nil) }
+            // A bird that needed you and got its answer, or your bird when you move to another chat, flies home.
+            if !hidden { sendHome(id, f) } else { f.panel.orderOut(nil) }
         }
         var off = needy
         if let you = you, !youIsPerched { off.append(you) }
@@ -996,8 +996,8 @@ final class Stage {
     private func landed(_ id: String) {
         guard let h = homing.removeValue(forKey: id) else { return }
         h.panel.orderOut(nil)
-        // (Still away while it's on a trip to the nest: that trip brings it back.)
-        if !trips.contains(where: { $0.id == id }) { home.away.remove(id) }
+        // (Still away while it's on a trip to the nest, or out with the murmuration: they bring it back.)
+        if !trips.contains(where: { $0.id == id }) && !(murmur.isOut && murmurHidden.contains(id)) { home.away.remove(id) }
         home.needsDisplay = true
     }
 
