@@ -145,6 +145,10 @@ final class HomeView: NSView {
     private var falling: [(id: String, kind: String, from: CGPoint, start: Date, dir: CGFloat)] = []
     private var carrying: (id: String, kind: String, at: CGPoint)?
     private var pendingOpen: DispatchWorkItem?
+    /// The last click on a bird (which bird, when), to tell a double-click ourselves.
+    private var lastClick: (id: String, at: Date)?
+    /// A little note over a bird that just chirped.
+    private var noteUntil: [String: Date] = [:]
     private var onTop: Set<String> { Set(stacks.values.flatMap { $0 }) }
     private func kindOf(_ id: String) -> String { perched.first { $0.id == id }?.kind ?? "chicken" }
 
@@ -217,6 +221,14 @@ final class HomeView: NSView {
             let r = birdRect(i)
             let mood: Mood = (hopUntil[bird.id] ?? .distantPast) > now ? .done : bird.mood
             drawBird(ctx, kind: bird.kind, mood: mood, tick: tick + i * 3, x: r.minX, y: r.minY, unit: 2, flip: left)
+            // Bird Choir: a little note floats up from a bird that just chirped.
+            if let until = noteUntil[bird.id], until > now {
+                let k = CGFloat(1 - until.timeIntervalSince(now) / 0.9)
+                ctx.setShouldAntialias(true)
+                NSAttributedString(string: "♪", attributes: [.font: NSFont.systemFont(ofSize: 16, weight: .bold), .foregroundColor: bubbleLook(bird.kind).ink.withAlphaComponent(1 - k)])
+                    .draw(at: CGPoint(x: r.maxX - 4 + k * 6, y: r.minY - 10 - k * 18))
+                ctx.setShouldAntialias(false)
+            }
             // Bird Stack: whoever sits on its head, swaying more the higher it goes.
             for (k, top) in (stacks[bird.id] ?? []).enumerated() {
                 let sway = CGFloat(sin(t * 4 + Double(k))) * CGFloat(k + 1) * 1.6
@@ -386,16 +398,22 @@ final class HomeView: NSView {
         if nestGrab.contains(p) { onNest?(); return }
         guard let i = birdAt(p) else { return }
         let id = perched[i].id
-        if event.clickCount >= 2 {
-            // Bird Choir: a double-click is a chirp and a happy hop, not a trip to the chat.
+        // Two clicks on the same bird within half a second is a double-click (counted here, not left to the panel).
+        let double = event.clickCount >= 2 || (lastClick.map { $0.id == id && Date().timeIntervalSince($0.at) < 0.5 } ?? false)
+        lastClick = (id, Date())
+        if double {
+            // Bird Choir: a double-click is a chirp, a happy hop and a note, not a trip to the chat.
             pendingOpen?.cancel()
+            lastClick = nil
             hopUntil[id] = Date().addingTimeInterval(1.2)
+            noteUntil[id] = Date().addingTimeInterval(0.9)
             onChirp?(perched[i].kind)
+            needsDisplay = true
         } else {
             // One click opens the chat, once it's clear it wasn't the first half of a double-click.
             let open = DispatchWorkItem { [weak self] in self?.onBird?(id) }
             pendingOpen = open
-            DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: open)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: open)
         }
     }
 
