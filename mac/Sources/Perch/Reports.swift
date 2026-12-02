@@ -159,6 +159,7 @@ final class ReportReader {
                         total: Int(number(row["total"])),
                         helpers: Int(number(row["helpers"])),
                         finished: row["finished"] as? [String], summary: row["summary"] as? String,
+                        resets: row["resets"] as? String,
                         since: Date(timeIntervalSince1970: number(row["since"]) / 1000),
                         at: Date(timeIntervalSince1970: number(row["at"]) / 1000))
                 }
@@ -174,6 +175,10 @@ final class ReportReader {
                 }
                 let count = reports?.count ?? 0
                 status = count == 0 ? "Connected. No agent has reported yet." : (count == 1 ? "Live. 1 agent is reporting." : "Live. \(count) agents are reporting.")
+                // A relay without its shared memory (an older one, or no Blob store) can miss an update now and then.
+                if (top["shared"] as? Bool) != true {
+                    status += " Your relay has no shared memory yet, so an update can arrive late: add a Blob store to it (see the README), or deploy it again."
+                }
             }
             DispatchQueue.main.async {
                 self?.status = status

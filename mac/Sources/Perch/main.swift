@@ -590,8 +590,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let doing = !agent.task.isEmpty ? Plain.say(agent.task, max: 44) : (agent.step.isEmpty ? "Working" : Plain.say(agent.step, max: 44))
             line = minutes >= 1 ? "\(doing) · \(minutes) min" : doing
         case .thinking:
+            // Quiet for a while in the middle of a turn: before its first step it's thinking; after a step it may be
+            // running one long step or thinking it over, so it is simply still working (never a guess at which).
             mood = .thinking
-            line = agent.task.isEmpty ? "Thinking" : "\(Plain.say(agent.task, max: 40)) · thinking"
+            let started = agent.step.isEmpty || agent.step == "On it" || agent.step == "Back at it"
+            let what = !agent.task.isEmpty ? Plain.say(agent.task, max: 40) : (started ? "Thinking" : "Still working")
+            line = minutes >= 1 ? "\(what) · \(minutes) min" : what
         case .finished:
             mood = now.timeIntervalSince(agent.lastActive) < 20 ? .done : .waiting
             // Ready to judge: what the chat says happened, in its own one plain line.

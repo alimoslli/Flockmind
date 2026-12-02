@@ -384,13 +384,18 @@ async function main() {
   }
   // On this Mac: straight into Perch's folder. Elsewhere (a cloud chat): to your relay.
   if (local) { try { writeLocal(local, { ...body, host: hostApp(process.env) }) } catch {} return }
-  await fetch(`${base}/api/report`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body: JSON.stringify(body),
-    redirect: 'error',
-    signal: AbortSignal.timeout(8000),
-  }).catch(() => {})
+  // One more try after a moment when the relay is briefly busy or unreachable, so a "working" or "needs you" isn't lost.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(`${base}/api/report`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+    }).catch(() => null)
+    if (res && res.status < 500) return
+    if (attempt === 0) await new Promise(r => setTimeout(r, 1500))
+  }
 }
 
 if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) main().catch(() => {})
