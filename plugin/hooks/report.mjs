@@ -159,6 +159,38 @@ export function hostApp(env) {
   return names[env.TERM_PROGRAM] ?? (env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop' ? 'Claude' : '')
 }
 
+/** The one line each chat is asked to end a finished turn with, for you ("In short: ..."). Perch reads only this line.
+ *  It is written for you to read, so it is kept as is (cleaned of links, emails, keys and long numbers). */
+// The ask itself is hooks/in-short.txt, printed when a chat starts (hooks.json, SessionStart).
+
+export function inShort(text) {
+  if (typeof text !== 'string' || !text) return ''
+  const lines = text.split('\n').map(l => l.replace(/^[\s>*_#-]+/, '').replace(/[*_]+/g, '').trim()).filter(Boolean)
+  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 6); i--) {
+    const m = /^in short\s*[:\-–]\s*(.+)$/i.exec(lines[i])
+    if (m) return clean(m[1]).slice(0, 160)
+  }
+  return ''
+}
+
+/** The last thing the chat said, from the end of its record, when the hook didn't carry it. Only the end is read. */
+export function lastSaid(path) {
+  if (typeof path !== 'string' || !path) return ''
+  try {
+    const all = readFileSync(path, 'utf8')
+    const tail = all.slice(-400_000).split('\n').reverse()
+    for (const line of tail) {
+      if (!line.includes('"assistant"')) continue
+      let j
+      try { j = JSON.parse(line) } catch { continue }
+      const content = j?.message?.content
+      const text = Array.isArray(content) ? content.filter(c => c?.type === 'text').map(c => c.text).join('\n') : typeof content === 'string' ? content : ''
+      if (text) return text
+    }
+  } catch {}
+  return ''
+}
+
 /** The local day, so eggs start over each morning. */
 export const dayOf = ms => new Date(ms).toDateString()
 
@@ -192,7 +224,7 @@ export function next(notes, event, now) {
   let send = false
   switch (event.hook_event_name) {
     case 'UserPromptSubmit':
-      n.task = ''; n.turnOver = false
+      n.task = ''; n.turnOver = false; n.summary = ''
       // Eggs are kept for the day, across messages, so a long day of work shows.
       if (n.day !== dayOf(now)) Object.assign(n, { eggs: 0, total: 0, done: [], finished: [], day: dayOf(now) })
       Object.assign(n, { state: 'working', line: 'On it', since: now })
@@ -271,6 +303,8 @@ export function next(notes, event, now) {
       break
     case 'Stop':
       helpersNow(n, now)
+      // Ready to judge: the chat's own one-line "In short" for you.
+      n.summary = inShort(event.last_assistant_message ?? '') || n.summary || ''
       // Helpers sent to work in the background keep going after the chat's own turn ends: it stays working for them.
       if (n.helpers > 0) Object.assign(n, { state: 'working', line: n.helpers === 1 ? 'A helper is still working' : `${n.helpers} helpers still working`, turnOver: true })
       else Object.assign(n, { state: 'done', line: '', task: '', turnOver: false })
@@ -289,6 +323,7 @@ async function main() {
   if (!local && (!base || !key)) return
   let event
   try { event = JSON.parse(readFileSync(0, 'utf8')) } catch { return }
+  if (event.hook_event_name === 'Stop' && !event.last_assistant_message) event.last_assistant_message = lastSaid(event.transcript_path)
   const cloud = cloudId(process.env)
   const id = cloud ?? (typeof event.session_id === 'string' ? event.session_id : null)
   if (!id || !/^[A-Za-z0-9_-]{8,80}$/.test(id)) return
@@ -313,6 +348,7 @@ async function main() {
     project: typeof event.cwd === 'string' ? basename(event.cwd).slice(0, 60) : '',
     title: n.title ?? '', state: n.state, line: n.line, task: n.task ?? '', jobs: (n.jobs ?? []).slice(0, 3), eggs: n.eggs, total: n.total, helpers: n.helpers, since: n.since, at: now,
     finished: (n.finished ?? []).slice(0, 5).map(f => f.text),
+    summary: n.summary ?? '',
   }
   // On this Mac: straight into Perch's folder. Elsewhere (a cloud chat): to your relay.
   if (local) { try { writeLocal(local, { ...body, host: hostApp(process.env) }) } catch {} return }

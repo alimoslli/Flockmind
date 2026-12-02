@@ -78,21 +78,22 @@ final class Murmuration {
         panel.contentView = view
     }
 
-    /// Two wing frames of a bird, drawn once.
-    private static func frames(_ kind: String) -> [CGImage] {
-        if let cached = spriteCache[kind] { return cached }
+    /// Two frames of a bird in a mood (wings up and down when flying), drawn once.
+    static func frames(_ kind: String, mood: Mood = .onIt) -> [CGImage] {
+        let key = kind + "/" + String(describing: mood)
+        if let cached = spriteCache[key] { return cached }
         let unit: CGFloat = 2.5
         let size = NSSize(width: 16 * unit, height: 22 * unit)
         let made: [CGImage] = [0, 1].compactMap { tick in
             let image = NSImage(size: size, flipped: true) { _ in
                 guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-                drawBird(ctx, kind: kind, mood: .onIt, tick: tick, x: 0, y: 2 * unit, unit: unit)
+                drawBird(ctx, kind: kind, mood: mood, tick: tick, x: 0, y: 2 * unit, unit: unit)
                 return true
             }
             var rect = CGRect(origin: .zero, size: size)
             return image.cgImage(forProposedRect: &rect, context: nil, hints: [.ctm: NSAffineTransform(transform: AffineTransform(scale: 2))])
         }
-        spriteCache[kind] = made
+        spriteCache[key] = made
         return made
     }
 
@@ -236,5 +237,141 @@ final class Murmuration {
         root.sublayers?.forEach { $0.removeFromSuperlayer() }
         panel.orderOut(nil)
         onHome?()
+    }
+}
+
+
+// ---- The dance: every kind of bird comes out of the home, dances along the bottom of the screen, bows, goes home ----
+final class Dance {
+    private struct Dancer { let layer: CALayer; let fly: [CGImage]; let party: [CGImage]; var x: CGFloat; var y: CGFloat }
+    private let panel: NSPanel
+    private let root = CALayer()
+    private var dancers: [Dancer] = []
+    private var start = Date()
+    private var door = CGPoint.zero
+    private var clock: Timer?
+    private var tick = 0
+    var isOn: Bool { clock != nil }
+
+    init() {
+        panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer = root
+        panel.contentView = view
+    }
+
+    /// Starts the dance from the home's door (on the screen). `kinds`: every bird that dances.
+    func play(kinds: [String], from doorOnScreen: CGPoint) {
+        guard !isOn, let area = NSScreen.main?.frame else { return }
+        panel.setFrame(area, display: false)
+        root.frame = CGRect(origin: .zero, size: area.size)
+        root.sublayers?.forEach { $0.removeFromSuperlayer() }
+        door = CGPoint(x: doorOnScreen.x - area.minX, y: doorOnScreen.y - area.minY)
+        dancers = kinds.map { kind in
+            let layer = CALayer()
+            layer.magnificationFilter = .nearest
+            layer.bounds = CGRect(x: 0, y: 0, width: 40, height: 55)
+            layer.anchorPoint = CGPoint(x: 0.5, y: 0)
+            layer.isHidden = true
+            root.addSublayer(layer)
+            return Dancer(layer: layer, fly: Murmuration.frames(kind), party: Murmuration.frames(kind, mood: .done), x: door.x, y: door.y)
+        }
+        start = Date()
+        panel.orderFrontRegardless()
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.step() }
+        RunLoop.main.add(timer, forMode: .common)
+        clock = timer
+    }
+
+    private func step() {
+        guard let area = NSScreen.main?.frame else { return }
+        tick += 1
+        let t = Date().timeIntervalSince(start)
+        let n = CGFloat(max(1, dancers.count))
+        let spacing = min(64, (area.width - 120) / n)
+        let left = (area.width - spacing * (n - 1)) / 2
+        let floor: CGFloat = 70
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for i in dancers.indices {
+            var d = dancers[i]
+            let fi = CGFloat(i)
+            let lineX = left + fi * spacing
+            let out = 0.06 * Double(i)           // each one leaves the house a moment after the last
+            var x = d.x, y = d.y, scale: CGFloat = 1, faceLeft = false, flying = true, tilt: CGFloat = 0, squash: CGFloat = 1
+            let k = t - out
+            if k < 0 {
+                d.layer.isHidden = true
+                continue
+            } else if k < 1.3 {
+                // Out of the door and down to its place in the line.
+                let e = CGFloat(min(1, k / 1.3)), ease = e * e * (3 - 2 * e)
+                x = door.x + (lineX - door.x) * ease
+                y = door.y + (floor - door.y) * ease + sin(ease * .pi) * 80
+                scale = min(1, CGFloat(k) * 4)
+                faceLeft = lineX < door.x
+            } else if t < 4.0 {
+                // Conga: the whole line sways side to side in a wave.
+                flying = false
+                x = lineX + CGFloat(sin(t * 3)) * 40
+                y = floor + CGFloat(sin(t * 6 + Double(fi) * 0.6)) * 14
+                faceLeft = cos(t * 3) < 0
+            } else if t < 6.0 {
+                // Everyone hops together, turning on each beat.
+                flying = false
+                x = lineX
+                y = floor + CGFloat(abs(sin(t * 7))) * 34
+                faceLeft = Int(t * 7 / .pi) % 2 == 0
+            } else if t < 7.4 {
+                // A wave from left to right.
+                flying = false
+                x = lineX
+                let w = t - 6.0 - Double(fi) / Double(n) * 0.9
+                y = floor + (w > 0 && w < 0.35 ? CGFloat(sin(w / 0.35 * .pi)) * 44 : 0)
+            } else if t < 8.3 {
+                // A bow.
+                flying = false
+                x = lineX; y = floor
+                let b = CGFloat(sin(min(1, (t - 7.4) / 0.9) * .pi))
+                tilt = 0.45 * b; squash = 1 - 0.15 * b
+            } else {
+                // Home through the door.
+                let e = CGFloat(min(1, (t - 8.3 - Double(fi) * 0.03) / 1.2))
+                if e <= 0 { x = lineX; y = floor } else {
+                    let ease = e * e * (3 - 2 * e)
+                    x = lineX + (door.x - lineX) * ease
+                    y = floor + (door.y - floor) * ease + sin(ease * .pi) * 80
+                    scale = max(0, 1 - max(0, ease - 0.7) / 0.3)
+                    faceLeft = door.x < lineX
+                }
+            }
+            d.x = x; d.y = y
+            d.layer.isHidden = scale <= 0.02
+            d.layer.position = CGPoint(x: x, y: y)
+            let frames = flying ? d.fly : d.party
+            d.layer.contents = frames.count > 1 ? frames[(tick / (flying ? 4 : 10) + i) % 2] : frames.first
+            var transform = CATransform3DMakeScale(faceLeft ? -scale : scale, scale * squash, 1)
+            transform = CATransform3DRotate(transform, faceLeft ? tilt : -tilt, 0, 0, 1)
+            d.layer.transform = transform
+            dancers[i] = d
+        }
+        CATransaction.commit()
+        if t > 8.3 + 1.2 + Double(dancers.count) * 0.03 + 0.2 { stop() }
+    }
+
+    private func stop() {
+        clock?.invalidate()
+        clock = nil
+        root.sublayers?.forEach { $0.removeFromSuperlayer() }
+        dancers = []
+        panel.orderOut(nil)
     }
 }

@@ -31,6 +31,8 @@ struct Agent {
     var jobs: [String] = []
     /// Names of the last few tasks it finished, newest first ("helper:" marks a helper's job).
     var finished: [String] = []
+    /// The chat's own one-line outcome for you ("In short"), or "".
+    var summary: String = ""
 }
 
 private let freshSeconds: TimeInterval = 120

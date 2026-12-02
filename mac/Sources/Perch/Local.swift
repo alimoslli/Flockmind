@@ -43,7 +43,7 @@ enum LocalReports {
             id: id, app: text("app", 40), host: text("host", 40), isCloud: false, project: text("project", 60), title: text("title", 60),
             task: text("task", 80), jobs: (row["jobs"] as? [String] ?? []).prefix(3).map { String($0.prefix(60)) },
             state: state, line: text("line", 100), eggs: Int(number(row["eggs"])), total: Int(number(row["total"])),
-            helpers: Int(number(row["helpers"])), finished: row["finished"] as? [String],
+            helpers: Int(number(row["helpers"])), finished: row["finished"] as? [String], summary: row["summary"] as? String,
             since: Date(timeIntervalSince1970: number(row["since"]) / 1000), at: Date(timeIntervalSince1970: number(row["at"]) / 1000))
     }
 

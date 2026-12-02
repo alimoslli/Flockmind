@@ -191,3 +191,16 @@ test('a finished to-do is named for the nest', () => {
   assert.equal(n.finished[0].text, 'Draw the nest')
   assert.equal(n.eggs, 2)
 })
+
+test('ready to judge: the chat\'s own "In short" line, and nothing else it wrote', async () => {
+  const { inShort } = await import('./report.mjs')
+  assert.equal(inShort('Lots of detail\n\nchanged auth.ts\n\n**In short:** Fixed the sign-in bug; nothing needed from you.'), 'Fixed the sign-in bug; nothing needed from you.')
+  assert.equal(inShort('In short - I need your OK to deploy.'), 'I need your OK to deploy.')
+  assert.equal(inShort('No summary line here.'), '')
+  assert.equal(inShort('In short: see https://example.com/x'), 'see a link')
+  let n = next({}, { hook_event_name: 'UserPromptSubmit' }, 1).notes
+  n = next(n, { hook_event_name: 'Stop', last_assistant_message: 'Done.\nIn short: The nest now names each egg.' }, 2).notes
+  assert.equal(n.summary, 'The nest now names each egg.')
+  n = next(n, { hook_event_name: 'UserPromptSubmit' }, 3).notes
+  assert.equal(n.summary, '', 'a new message starts a new turn')
+})

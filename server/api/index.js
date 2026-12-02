@@ -66,6 +66,8 @@ module.exports = async (req, res) => {
       total: count(b.total, 999),
       helpers: count(b.helpers, 99),
       // The names of the last few finished tasks, for the nest (from the chat's own to-do list or a helper's job).
+      // Ready to judge: the chat's own one-line outcome for you ("In short: ...").
+      summary: short(b.summary, 160),
       finished: Array.isArray(b.finished) ? b.finished.slice(0, 5).map(f => short(f, 90)).filter(Boolean) : [],
       since: b.state === 'working' ? (Number.isFinite(b.since) ? b.since : before && before.state === 'working' ? before.since : now) : now,
       at: now,

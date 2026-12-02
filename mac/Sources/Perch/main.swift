@@ -324,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return Agent(id: id, title: title, project: report.project, state: state, step: report.line,
                      lastActive: state == .working || state == .thinking ? report.since : report.at, eggs: report.eggs, helpers: report.helpers,
                      task: state == .working || state == .thinking || state == .needsYou ? report.task : "",
-                     jobs: state == .working || state == .thinking ? report.jobs : [], finished: report.finished ?? [])
+                     jobs: state == .working || state == .thinking ? report.jobs : [], finished: report.finished ?? [], summary: report.summary ?? "")
     }
 
     /// A chat on screen, as an agent: thinking while it works, finished for ten minutes after, then resting.
@@ -420,6 +420,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let wasBusy = lastStates[agent.id].map { $0 == .working || $0 == .thinking } ?? true
             let isBusy = agent.state == .working || agent.state == .thinking
             if isBusy && !wasBusy { startedAt[agent.id] = now }
+            // A big task done (a turn that ran fifteen minutes or more): the flock dances, at most every ten minutes.
+            if wasBusy && agent.state == .finished, let began = startedAt[agent.id], now.timeIntervalSince(began) >= 15 * 60,
+               now.timeIntervalSince(lastDance) > 600 {
+                lastDance = now
+                danceNow()
+            }
             lastStates[agent.id] = agent.state
             if !agent.task.isEmpty { lastTask[agent.id] = agent.task }
             let before = lastEggs[agent.id]
@@ -522,14 +528,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             line = agent.task.isEmpty ? "Thinking" : "\(Plain.say(agent.task, max: 40)) · thinking"
         case .finished:
             mood = now.timeIntervalSince(agent.lastActive) < 20 ? .done : .waiting
-            line = "Your turn"
+            // Ready to judge: what the chat says happened, in its own one plain line.
+            line = agent.summary.isEmpty ? "Your turn" : agent.summary
         case .resting:
             mood = .asleep; line = "Napping"
         }
         if let started = startedAt[agent.id], now.timeIntervalSince(started) < 2.5, agent.state == .working || agent.state == .thinking { mood = .onIt; line = "On it!" }
         let name = agent.title.hasPrefix("LF ") ? String(agent.title.dropFirst(3)) : agent.title
         return StageBird(id: agent.id, kind: kind(of: agent.id), mood: mood, name: short(name, 18), line: line, helpers: agent.helpers,
-                         needs: agent.state == .needsYou, ask: agent.state != .needsYou ? "" : [agent.step.isEmpty ? "" : agent.step + ".", agent.task.isEmpty ? "" : "It was working on: \(agent.task)."].filter { !$0.isEmpty }.joined(separator: " "))
+                         needs: agent.state == .needsYou,
+                         ask: agent.state == .finished ? agent.summary
+                            : agent.state != .needsYou ? "" : [agent.step.isEmpty ? "" : agent.step + ".", agent.task.isEmpty ? "" : "It was working on: \(agent.task)."].filter { !$0.isEmpty }.joined(separator: " "))
     }
 
     private func refreshBird() {
@@ -548,7 +557,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let fits = max(1, Int((stage.home.perchLength - 14) / 50))
         stage.chatWindow = open.first(where: { $0.isFront && $0.key == frontKey })?.windowFrame
         let working = all.contains { $0.state == .working || $0.state == .thinking }
-        stage.show(perched: resting.prefix(fits).map(stageBird), extra: max(0, resting.count - fits),
+        // The perch is never empty while you have agents: working ones first, with their bubbles; any room left goes to
+        // the ones you used most recently, dozing quietly (no bubble).
+        var sitting = resting.prefix(fits).map(stageBird)
+        if sitting.count < fits {
+            let taken = Set(resting.map { $0.id } + [you?.id ?? ""])
+            let dozers = all.filter { !taken.contains($0.id) && $0.state != .needsYou && now.timeIntervalSince($0.lastActive) < 7 * 86_400 }
+                .sorted { $0.lastActive > $1.lastActive }
+                .prefix(fits - sitting.count)
+                .map { agent -> StageBird in var bird = stageBird(agent); bird.mood = .asleep; bird.line = ""; bird.helpers = 0; return bird }
+            sitting += dozers
+        }
+        stage.show(perched: sitting, extra: max(0, resting.count - fits),
                    you: you.flatMap { $0.state == .needsYou ? nil : stageBird($0) }, needy: needy.map(stageBird),
                    state: HomeState(eggs: doneLog.count, working: working, needs: !needy.isEmpty, t: now.timeIntervalSinceReferenceDate * 1000))
         statusItem.button?.image = birdImage(kind: you.map { kind(of: $0.id) } ?? "chicken", height: 18)
@@ -674,7 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch agent.state {
             case .needsYou: line = agent.task.isEmpty ? "Waiting for your OK" : "Waiting for your OK · \(agent.task)"
             case .resting: line = now.timeIntervalSince(agent.lastActive) < 3600 ? "Resting · \(ago(agent.lastActive))" : "Last used \(ago(agent.lastActive))"
-            case .finished: line = "Done \(ago(agent.lastActive)). Your turn"
+            case .finished: line = agent.summary.isEmpty ? "Done \(ago(agent.lastActive)). Your turn" : agent.summary
             default: line = bird.line
             }
             return ["id": agent.id, "name": agent.title, "kind": bird.kind, "mood": self.moodName(agent.state), "line": line,
@@ -854,6 +874,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shown = NSMenuItem(title: stage.hidden ? "Show the flock" : "Hide the flock", action: #selector(toggleShown), keyEquivalent: "")
         shown.target = self
         menu.addItem(shown)
+        let dance = NSMenuItem(title: "Dance", action: #selector(danceNow), keyEquivalent: "")
+        dance.target = self
+        menu.addItem(dance)
         let murmur = NSMenuItem(title: stage.murmur.isOut ? "Bring the flock home (⌥X)" : "Murmuration (⌥X)", action: #selector(murmuration), keyEquivalent: "")
         murmur.target = self
         menu.addItem(murmur)
@@ -916,6 +939,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func murmuration() { stage.toggleMurmuration() }
+
+    /// The dance: every kind of bird, the rare one only once it's earned.
+    @objc private func danceNow() {
+        stage.playDance(kinds: kindOrder.filter { allSpecies[$0]?.rare != true || phoenixUnlocked })
+    }
+    private var lastDance = Date.distantPast
 }
 
 // Run by Codex or Cursor on each step ("Perch --report codex"): write one report and exit, with no window.

@@ -142,7 +142,9 @@ final class HomeView: NSView {
     var houseRect: CGRect { CGRect(x: left ? 0 : bounds.width - houseWidth, y: bounds.height - houseHeight - HomeView.below, width: houseWidth, height: houseHeight) }
     private var perchY: CGFloat { houseRect.minY + perchDrop }
     /// The perch's free end.
-    private var tipX: CGFloat { left ? houseRect.maxX + perchLength : houseRect.minX - perchLength }
+    /// The perch as drawn: your length while anyone sits on it; with nobody at all it slides back to a short stub.
+    private var shownLength: CGFloat = 170
+    private var tipX: CGFloat { left ? houseRect.maxX + shownLength : houseRect.minX - shownLength }
     private var room: CGFloat { (perchLength - 14) / CGFloat(max(1, perched.count)) }
     private func birdRect(_ slot: Int) -> CGRect {
         let offset = 4 + room * (CGFloat(slot) + 0.5)
@@ -172,15 +174,18 @@ final class HomeView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
         ctx.setShouldAntialias(false)
+        let wanted: CGFloat = perched.isEmpty ? 34 : perchLength
+        shownLength += (wanted - shownLength) * 0.35
+        if abs(wanted - shownLength) < 1 { shownLength = wanted }
         if left {
             // The perch mirrored: its knob at the free end on the right.
             ctx.saveGState()
             ctx.translateBy(x: tipX, y: 0)
             ctx.scaleBy(x: -1, y: 1)
-            drawPerch(ctx, x: 0, y: perchY, length: perchLength, theme: theme)
+            drawPerch(ctx, x: 0, y: perchY, length: shownLength, theme: theme)
             ctx.restoreGState()
         } else {
-            drawPerch(ctx, x: tipX, y: perchY, length: perchLength, theme: theme)
+            drawPerch(ctx, x: tipX, y: perchY, length: shownLength, theme: theme)
         }
         drawNest(ctx)
         drawHouse(ctx, x: houseRect.minX, y: houseRect.minY, theme: theme, state: state)
@@ -206,7 +211,7 @@ final class HomeView: NSView {
         ctx.setShouldAntialias(true)
         // Bubbles: neighbours take turns low and high so each has room without covering another.
         // Two-line bubbles are up to 34 points tall, so the high ones sit 38 points up and never touch the low ones.
-        for (i, bird) in perched.enumerated() where !away.contains(bird.id) {
+        for (i, bird) in perched.enumerated() where !away.contains(bird.id) && !bird.line.isEmpty {
             let r = birdRect(i)
             let lift: CGFloat = perched.count > 1 && i % 2 == 1 ? 38 : 0
             drawBubble(name: nil, line: bird.line, kind: bird.kind, centerX: r.midX, bottom: r.minY - 6 - lift, maxWidth: max(96, min(170, room * 2 - 12)), tail: 6 + lift, in: bounds)
@@ -353,7 +358,7 @@ final class FlyerView: NSView {
         let r = birdRect
         drawBird(ctx, kind: bird.kind, mood: bird.mood, tick: tick, x: r.minX, y: r.minY, unit: unit, helpers: bird.helpers, flip: flip)
         ctx.setShouldAntialias(true)
-        if bird.needs && asking {
+        if asking && (bird.needs || !bird.ask.isEmpty) {
             drawAsk(above: r)
         } else {
             drawBubble(name: bird.name, line: bird.line, kind: bird.kind, centerX: r.midX, bottom: r.minY - 6, maxWidth: 230, tail: 6, in: bounds)
@@ -368,7 +373,7 @@ final class FlyerView: NSView {
     private func drawAsk(above r: CGRect) {
         let look = bubbleLook(bird.kind)
         let width: CGFloat = 232
-        let title = NSAttributedString(string: "\(bird.name) needs your OK", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: look.ink])
+        let title = NSAttributedString(string: bird.needs ? "\(bird.name) needs you" : "\(bird.name) is done", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: look.ink])
         let asking = bird.ask.isEmpty ? "It's waiting for you in its chat." : bird.ask
         let body = NSAttributedString(string: asking, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: bubbleText])
         let bodyHeight = min(46, ceil(body.boundingRect(with: NSSize(width: width - 20, height: 200), options: [.usesLineFragmentOrigin]).height))
@@ -461,6 +466,13 @@ final class Stage {
     private var needy: [StageBird] = []
     // ---- Murmuration (Option+X): your agents out, following the pointer ----
     let murmur = Murmuration()
+    let dance = Dance()
+
+    /// Every kind of bird dances (the rare one only once you've earned it).
+    func playDance(kinds: [String]) {
+        guard !hidden, !murmur.isOut else { return }
+        dance.play(kinds: kinds, from: homeDoorOnScreen())
+    }
     /// Every agent in your list, with its bird (set by the app).
     var flockAgents: () -> [(id: String, kind: String)] = { [] }
     private var murmurHidden: [String] = []
@@ -560,7 +572,7 @@ final class Stage {
         for bird in off {
             var shown = bird
             if lap != nil && bird.id == you?.id { shown.mood = .onIt }
-            if let f = flyers[bird.id] { f.view.bird = shown; f.view.asking = asking.contains(bird.id) && bird.needs }
+            if let f = flyers[bird.id] { f.view.bird = shown; f.view.asking = asking.contains(bird.id) && (bird.needs || !bird.ask.isEmpty) }
             else { makeFlyer(shown) }
             // A bird that follows your cursor lets every click through, so it never gets in your way.
             flyers[bird.id]?.panel.ignoresMouseEvents = mode == .cursor && !bird.needs
@@ -619,7 +631,8 @@ final class Stage {
         let id = bird.id
         view.onTap = { [weak self] in
             guard let self = self, let f = self.flyers[id] else { return }
-            if f.view.bird.needs {
+            // A bird that needs you, or one that's done and has its outcome to tell you: a tap opens its bubble.
+            if f.view.bird.needs || !f.view.bird.ask.isEmpty {
                 if self.asking.contains(id) { self.asking.remove(id) } else { self.asking.insert(id) }
                 f.view.asking = self.asking.contains(id)
             }

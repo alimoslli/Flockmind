@@ -80,6 +80,16 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"${CLAUDE_PLUGIN_ROOT}/hooks/in-short.txt\""
+          }
+        ]
+      }
     ]
   }
 }
