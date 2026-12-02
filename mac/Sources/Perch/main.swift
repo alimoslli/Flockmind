@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stage.onSide = { [weak self] side in self?.defaults.set(side.rawValue, forKey: "side") }
         stage.nestItems = { [weak self] in
             guard let self = self else { return [] }
-            return self.doneLog.reversed().map { (kind: $0.kind, text: Plain.done($0.text), at: $0.at) }
+            return self.doneLog.reversed().map { (kind: $0.kind, text: $0.text, chat: $0.name, at: $0.at) }
         }
         stage.onLength = { [weak self] length in self?.defaults.set(Double(length), forKey: "perchLength"); self?.refreshBird() }
         stage.apply()
@@ -315,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return Agent(id: id, title: title, project: report.project, state: state, step: report.line,
                      lastActive: state == .working || state == .thinking ? report.since : report.at, eggs: report.eggs, helpers: report.helpers,
                      task: state == .working || state == .thinking || state == .needsYou ? report.task : "",
-                     jobs: state == .working || state == .thinking ? report.jobs : [])
+                     jobs: state == .working || state == .thinking ? report.jobs : [], finished: report.finished ?? [])
     }
 
     /// A chat on screen, as an agent: thinking while it works, finished for ten minutes after, then resting.
@@ -417,11 +417,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lastEggs[agent.id] = agent.eggs
             // A new egg: it flies into the home, and the finished task joins today's list.
             if let before = before, agent.eggs > before {
-                // What got done, said in plain words.
-                let raw = lastTask[agent.id] ?? agent.step
-                let said = Plain.done(raw)
-                let what = said.isEmpty || raw == "A helper finished" || raw == "Finished a task" ? (raw == "A helper finished" ? "A helper finished its job" : "Finished a task") : said
-                for _ in 0..<min(agent.eggs - before, 5) {
+                // What got done, by name (from the chat's own report), said in plain words.
+                let count = min(agent.eggs - before, 5)
+                let named = Array(agent.finished.prefix(count))
+                for i in 0..<count {
+                    // Oldest first, so the newest lands last; a name the report didn't carry falls back to the task it was on.
+                    let index = count - 1 - i
+                    let what = Self.plainDone(index < named.count ? named[index] : (lastTask[agent.id] ?? ""))
                     doneLog.append(DoneItem(id: agent.id, name: agent.title, kind: kind(of: agent.id), text: what, at: now))
                     stage.layEgg(from: agent.id, kind: kind(of: agent.id))
                 }
@@ -429,6 +431,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 saveDone()
             }
         }
+    }
+
+    /// A finished task in plain words. A helper's job reads "A helper researched …".
+    static func plainDone(_ raw: String) -> String {
+        if raw.hasPrefix("helper:") {
+            let said = Plain.done(String(raw.dropFirst(7)))
+            return said.isEmpty ? "A helper finished its job" : "A helper " + said.prefix(1).lowercased() + said.dropFirst()
+        }
+        let said = Plain.done(raw)
+        return said.isEmpty || raw == "Finished a task" || raw == "A helper finished" ? "Finished a task" : said
     }
 
     private func loadDone() {
@@ -659,7 +671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return ["id": agent.id, "name": agent.title, "kind": bird.kind, "mood": self.moodName(agent.state), "line": line,
                     "cls": agent.state == .needsYou ? "needs" : (agent.state == .working || agent.state == .thinking ? "working" : ""),
                     "meta": meta.joined(separator: " · "),
-                    "done": mine.reversed().map { ["text": Plain.done($0.text), "at": self.stamps.string(from: $0.at)] }]
+                    "done": mine.reversed().map { ["text": $0.text, "at": self.stamps.string(from: $0.at)] }]
         }
         var groups: [[String: Any]] = []
         if !needy.isEmpty { groups.append(["title": "Needs you", "rows": needy.map(row)]) }

@@ -48,7 +48,8 @@ test('sending starts a turn, steps are spaced out, tasks are eggs, helpers come 
   assert.deepEqual([r.send, r.notes.eggs, r.notes.total], [true, 3, 2])
   r = next(r.notes, { hook_event_name: 'PostToolUse', tool_name: 'TodoWrite', tool_input: { todos } }, t + 19_700)
   assert.deepEqual([r.send, r.notes.eggs], [false, 3], 'the same to-do is one egg')
-  assert.ok(!JSON.stringify(r.notes).includes('Fix the sign'), 'a to-do\'s words are never kept')
+  assert.ok(!r.notes.done.some(k => k.includes('Fix the sign')), 'the once-only key is a fingerprint, not the words')
+  assert.equal(r.notes.finished[0].text, 'Fix the sign', 'the nest names what got done (like the task line does)')
 
   r = next(r.notes, { hook_event_name: 'Notification', message: 'Claude needs your permission to use Bash' }, t + 20_000)
   assert.deepEqual([r.send, r.notes.state], [true, 'needs'])
@@ -153,4 +154,40 @@ test('it names the app a chat runs in', async () => {
   assert.equal(hostApp({ TERM_PROGRAM: 'iTerm.app' }), 'iTerm2')
   assert.equal(hostApp({ TERM_PROGRAM: 'vscode', CURSOR_TRACE_ID: 'x' }), 'Cursor')
   assert.equal(hostApp({}), '')
+})
+
+test('each helper counts once, by its own id, however often it reports stopping', () => {
+  let n = {}, t = 1_000_000
+  const step = e => { n = next(n, e, (t += 1000)).notes }
+  step({ hook_event_name: 'UserPromptSubmit' })
+  for (const d of ['Research hooks', 'Draw the nest', 'Fix the count']) step({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { description: d } })
+  step({ hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'general-purpose' })
+  step({ hook_event_name: 'SubagentStart', agent_id: 'a2', agent_type: 'general-purpose' })
+  step({ hook_event_name: 'SubagentStart', agent_id: 'a3', agent_type: 'general-purpose' })
+  assert.equal(n.helpers, 3)
+  assert.deepEqual(n.jobs, ['Research hooks', 'Draw the nest', 'Fix the count'])
+  for (let i = 0; i < 4; i++) step({ hook_event_name: 'SubagentStop', agent_id: 'a1' })
+  assert.equal(n.helpers, 2, 'four stops of one helper are one helper back')
+  assert.equal(n.eggs, 1, 'and one egg')
+  assert.deepEqual(n.finished.map(f => f.text), ['helper:Research hooks'])
+})
+
+test('a helper never heard from again is let go after three hours', () => {
+  let n = {}
+  n = next(n, { hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { description: 'Lost one' } }, 0).notes
+  n = next(n, { hook_event_name: 'SubagentStart', agent_id: 'gone' }, 1000).notes
+  assert.equal(n.helpers, 1)
+  n = next(n, { hook_event_name: 'Stop' }, 3 * 3600_000 + 2000).notes
+  assert.equal(n.helpers, 0)
+  assert.equal(n.state, 'done')
+})
+
+test('a finished to-do is named for the nest', () => {
+  let n = {}
+  n = next(n, { hook_event_name: 'PostToolUse', tool_name: 'TodoWrite', tool_input: { todos: [{ content: 'Fix the helper count', status: 'completed' }] } }, 1).notes
+  assert.equal(n.finished[0].text, 'Fix the helper count')
+  n = next(n, { hook_event_name: 'PreToolUse', tool_name: 'TaskCreate', tool_input: { subject: 'Draw the nest' } }, 2).notes
+  n = next(n, { hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '1', status: 'completed' } }, 3).notes
+  assert.equal(n.finished[0].text, 'Draw the nest')
+  assert.equal(n.eggs, 2)
 })

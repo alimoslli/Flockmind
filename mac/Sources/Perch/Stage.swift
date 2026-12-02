@@ -455,7 +455,7 @@ final class Stage {
     var onSide: ((Side) -> Void)?
     var onLength: ((CGFloat) -> Void)?
     /// What the nest lists when you tap it: today's finished tasks, newest first.
-    var nestItems: () -> [(kind: String, text: String, at: Date)] = { [] }
+    var nestItems: () -> [(kind: String, text: String, chat: String, at: Date)] = { [] }
 
     private var you: StageBird?
     private var needy: [StageBird] = []
@@ -797,10 +797,10 @@ private final class TripView: NSView {
 
 /// The list that opens when you tap the nest.
 private final class NestListView: NSView {
-    let items: [(kind: String, text: String, at: Date)]
+    let items: [(kind: String, text: String, chat: String, at: Date)]
     var onClose: (() -> Void)?
-    private let width: CGFloat = 270
-    init(items: [(kind: String, text: String, at: Date)]) {
+    private let width: CGFloat = 300
+    init(items: [(kind: String, text: String, chat: String, at: Date)]) {
         self.items = items
         super.init(frame: .zero)
         frame = NSRect(origin: .zero, size: fittingSize)
@@ -808,7 +808,7 @@ private final class NestListView: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
-    override var fittingSize: NSSize { NSSize(width: width, height: 44 + CGFloat(max(1, items.count)) * 30 + 10) }
+    override var fittingSize: NSSize { NSSize(width: width, height: 44 + CGFloat(max(1, items.count)) * 38 + 10) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseUp(with event: NSEvent) { onClose?() }
     override func draw(_ dirtyRect: NSRect) {
@@ -828,7 +828,7 @@ private final class NestListView: NSView {
         let clock = DateFormatter()
         clock.timeStyle = .short
         for (i, item) in items.enumerated() {
-            let y = 40 + CGFloat(i) * 30
+            let y = 40 + CGFloat(i) * 38
             if let ctx = NSGraphicsContext.current?.cgContext {
                 ctx.setShouldAntialias(false)
                 drawNestEgg(ctx, x: 14, y: y + 5, tint: bubbleLook(item.kind).bg)
@@ -841,6 +841,10 @@ private final class NestListView: NSView {
             time.draw(at: CGPoint(x: width - 14 - tw, y: y + 4))
             NSAttributedString(string: item.text, attributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .medium), .foregroundColor: hexColor("#2a2433"), .paragraphStyle: style])
                 .draw(with: CGRect(x: 28, y: y + 2, width: width - 28 - 22 - tw, height: 18), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            // Which chat it came from, in that chat's own color.
+            let chat = item.chat.hasPrefix("LF ") ? String(item.chat.dropFirst(3)) : item.chat
+            NSAttributedString(string: chat, attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: bubbleLook(item.kind).ink, .paragraphStyle: style])
+                .draw(with: CGRect(x: 28, y: y + 19, width: width - 42, height: 15), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
     }
 }

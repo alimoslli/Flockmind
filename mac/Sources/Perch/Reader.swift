@@ -29,6 +29,8 @@ struct Agent {
     var task: String = ""
     /// What its helpers are out doing.
     var jobs: [String] = []
+    /// Names of the last few tasks it finished, newest first ("helper:" marks a helper's job).
+    var finished: [String] = []
 }
 
 private let freshSeconds: TimeInterval = 120

@@ -23,23 +23,42 @@ enum HookReporter {
         var r = LocalReports.read(id: id)
         let now = Date().timeIntervalSince1970 * 1000
         let today = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .none)
-        if r["day"] as? String != today { r["eggs"] = 0; r["day"] = today }
+        // A new day: eggs and their names start over.
+        if r["day"] as? String != today { r["eggs"] = 0; r["finished"] = []; r["done"] = []; r["day"] = today }
         r["id"] = id
         r["app"] = app == "codex" ? "Codex" : "Cursor"
         r["host"] = host(app)
         let folder = (event["cwd"] as? String) ?? ((event["workspace_roots"] as? [String])?.first ?? "")
         if !folder.isEmpty { r["project"] = String((folder as NSString).lastPathComponent.prefix(60)) }
         if r["title"] == nil, let project = r["project"] as? String { r["title"] = project }
-        let eggs = r["eggs"] as? Int ?? 0
-        let helpers = r["helpers"] as? Int ?? 0
+        var eggs = r["eggs"] as? Int ?? 0
+        var live = r["live"] as? [String: String] ?? [:]
+        var finished = r["finished"] as? [String] ?? []
+        var doneKeys = r["done"] as? [String] ?? []
+        var turnEggs = r["turnEggs"] as? Int ?? 0
+        func lay(_ name: String) {
+            eggs += 1; turnEggs += 1
+            finished = Array(([String(name.prefix(90))] + finished).prefix(8))
+        }
 
         switch name {
         case "UserPromptSubmit", "beforeSubmitPrompt":
-            r["state"] = "working"; r["line"] = "On it"; r["since"] = now
+            r["state"] = "working"; r["line"] = "On it"; r["since"] = now; turnEggs = 0; r["task"] = ""
         case "PreToolUse", "PostToolUse", "postToolUse":
             if r["state"] as? String != "working" { r["since"] = now }
             r["state"] = "working"
-            r["line"] = step(event["tool_name"] as? String ?? "")
+            let tool = event["tool_name"] as? String ?? ""
+            r["line"] = step(tool)
+            // Codex's own plan: a finished step is an egg, by name; the step in progress is what it's on.
+            if tool == "update_plan", let input = event["tool_input"] as? [String: Any], let plan = input["plan"] as? [[String: Any]] {
+                for item in plan {
+                    let words = item["step"] as? String ?? ""
+                    if item["status"] as? String == "in_progress" { r["task"] = String(words.prefix(80)) }
+                    guard item["status"] as? String == "completed", !words.isEmpty else { continue }
+                    let key = fingerprint(words)
+                    if !doneKeys.contains(key) { doneKeys.append(key); lay(words) }
+                }
+            }
         case "afterShellExecution":
             r["state"] = "working"; r["line"] = "Running a command"
         case "afterFileEdit":
@@ -49,23 +68,44 @@ enum HookReporter {
         case "PermissionRequest":
             r["state"] = "needs"; r["line"] = "Needs your OK"
         case "SubagentStart", "subagentStart":
-            r["helpers"] = helpers + 1; r["line"] = "Sent a helper"
+            // Each helper is known by its own id, so it counts once.
+            let id = (event["agent_id"] as? String) ?? (event["subagent_id"] as? String) ?? UUID().uuidString
+            live[id] = (event["agent_type"] as? String) ?? (event["task"] as? String) ?? "a side job"
+            r["line"] = "Sent a helper"
         case "SubagentStop", "subagentStop":
-            r["helpers"] = max(0, helpers - 1); r["eggs"] = eggs + 1; r["line"] = "A helper finished"
+            let id = (event["agent_id"] as? String) ?? (event["subagent_id"] as? String) ?? ""
+            if let job = live.removeValue(forKey: id) { lay("helper:" + job) }
+            else if app == "cursor" { lay("helper:" + ((event["description"] as? String) ?? (event["task"] as? String) ?? "a side job")) }
+            r["line"] = "A helper finished"
         case "Stop", "stop":
-            // A finished turn is a finished task: an egg. An interrupted or failed one isn't.
+            // A finished turn with no named step done is one egg for the whole thing. An interrupted or failed one isn't.
             let status = event["status"] as? String ?? "completed"
-            if status == "completed" { r["eggs"] = eggs + 1 }
-            r["state"] = "done"; r["line"] = ""; r["helpers"] = 0
+            if status == "completed" && turnEggs == 0 { lay("Finished what you asked") }
+            r["state"] = "done"; r["line"] = ""; r["task"] = ""
         case "Interrupt":
-            r["state"] = "done"; r["line"] = ""; r["helpers"] = 0
+            r["state"] = "done"; r["line"] = ""; r["task"] = ""
         default:
             return
         }
+        r["eggs"] = eggs
+        r["live"] = live
+        r["helpers"] = live.count
+        r["jobs"] = Array(live.values.prefix(3))
+        r["finished"] = Array(finished.prefix(5))
+        r["done"] = Array(doneKeys.suffix(60))
+        r["turnEggs"] = turnEggs
         if r["state"] == nil { r["state"] = "working" }
         if r["since"] == nil { r["since"] = now }
         r["at"] = now
         LocalReports.write(r, id: id)
+    }
+
+    /// A short fingerprint of a step's words that stays the same every run (Swift's own hash changes each launch),
+    /// so the same finished step is one egg.
+    static func fingerprint(_ text: String) -> String {
+        var h: UInt32 = 2166136261
+        for byte in text.utf8 { h = (h ^ UInt32(byte)) &* 16777619 }
+        return String(h, radix: 36)
     }
 
     /// One step, said the way a person would. Never the command or the file.

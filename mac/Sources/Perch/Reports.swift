@@ -23,6 +23,8 @@ struct Report: Codable {
     var eggs: Int
     var total: Int
     var helpers: Int
+    /// Names of the last few tasks it finished, newest first ("helper:" marks a helper's job). Missing in older reports.
+    var finished: [String]? = nil
     var since: Date
     var at: Date
 }
@@ -131,6 +133,7 @@ final class ReportReader {
                         eggs: Int(number(row["eggs"])),
                         total: Int(number(row["total"])),
                         helpers: Int(number(row["helpers"])),
+                        finished: row["finished"] as? [String],
                         since: Date(timeIntervalSince1970: number(row["since"]) / 1000),
                         at: Date(timeIntervalSince1970: number(row["at"]) / 1000))
                 }

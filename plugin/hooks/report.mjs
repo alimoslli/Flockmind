@@ -2,7 +2,8 @@
 // Perch reporter: what this agent is doing, in one short line, sent to your Perch.
 //
 // What is sent: the agent's id, its state (working, needs you, done), a short step line, how many tasks it has
-// finished, how many helpers are out, and times. The step line is a file's NAME, a command's own one-line
+// finished and the names of the last few (from its own to-do list, or a helper's job), how many helpers are out,
+// and times. The step line is a file's NAME, a command's own one-line
 // description, or a fixed phrase. Never a message, a command, a file's contents, or a path.
 //
 // It needs no packages. It never throws and never prints: a failure just means one report is missed.
@@ -90,7 +91,8 @@ export function notePlan(n, tool, input = {}) {
     const now = input.todos.find(t => t?.status === 'in_progress')
     n.task = now ? short(now.activeForm || now.content) : ''
   }
-  if ((tool === 'Agent' || tool === 'Task') && input.description) n.jobs = [...(n.jobs ?? []), short(input.description)].slice(-5)
+  // A helper being sent: its job waits here until Claude Code says which helper took it (SubagentStart).
+  if (tool === 'Agent' || tool === 'Task') n.queue = [...(n.queue ?? []), short(input.description || input.subagent_type || 'a side job')].slice(-10)
   // Only the last 30 task names are kept, on this computer, to name the one being worked on.
   n.tasks = Object.fromEntries(Object.entries(tasks).slice(-30))
 }
@@ -167,6 +169,23 @@ export function fingerprint(text) {
   return (h >>> 0).toString(36)
 }
 
+/** Helpers are known by their own id (SubagentStart and SubagentStop name it), so each one counts exactly once,
+ *  however many times Claude Code reports it stopping. One not heard from for three hours is let go. */
+const HELPER_MAX_MS = 3 * 3600_000
+export function helpersNow(n, now) {
+  const live = Object.fromEntries(Object.entries(n.live ?? {}).filter(([, h]) => now - (h.at ?? 0) < HELPER_MAX_MS))
+  n.live = live
+  const queued = n.startSeen ? [] : (n.queue ?? [])
+  n.jobs = [...Object.values(live).map(h => h.job), ...queued].slice(0, 5)
+  n.helpers = Object.keys(live).length + queued.length
+}
+
+/** A finished task, newest first, for the nest. Helper jobs are marked "helper:". */
+function finished(n, text, now) {
+  if (!text) return
+  n.finished = [{ text, at: now }, ...(n.finished ?? [])].slice(0, 8)
+}
+
 /** Takes what the agent just did and the notes kept so far, and gives the new notes and whether to report now. */
 export function next(notes, event, now) {
   const n = { state: 'done', line: '', eggs: 0, total: 0, helpers: 0, since: now, sentAt: 0, done: [], day: dayOf(now), ...notes }
@@ -175,7 +194,7 @@ export function next(notes, event, now) {
     case 'UserPromptSubmit':
       n.task = ''; n.turnOver = false
       // Eggs are kept for the day, across messages, so a long day of work shows.
-      if (n.day !== dayOf(now)) Object.assign(n, { eggs: 0, total: 0, done: [], day: dayOf(now) })
+      if (n.day !== dayOf(now)) Object.assign(n, { eggs: 0, total: 0, done: [], finished: [], day: dayOf(now) })
       Object.assign(n, { state: 'working', line: 'On it', since: now })
       send = true
       break
@@ -186,7 +205,7 @@ export function next(notes, event, now) {
       const before = n.task
       notePlan(n, event.tool_name, event.tool_input ?? {})
       if (n.task !== before) send = true
-      if (event.tool_name === 'Agent' || event.tool_name === 'Task') { n.helpers += 1; send = true }
+      if (event.tool_name === 'Agent' || event.tool_name === 'Task') send = true
       // A question for you, or a plan waiting for your OK: the chat is waiting on you, so its bird comes to you.
       if (event.tool_name === 'AskUserQuestion') { n.state = 'needs'; n.line = 'Has a question for you'; send = true }
       if (event.tool_name === 'ExitPlanMode') { n.state = 'needs'; n.line = 'Wants your OK on a plan'; send = true }
@@ -197,26 +216,52 @@ export function next(notes, event, now) {
       const input = event.tool_input ?? {}
       if (event.tool_name === 'TaskUpdate' && input.status === 'completed' && input.taskId != null && !n.done.includes(String(input.taskId))) {
         n.done.push(String(input.taskId)); n.eggs += 1; n.line = 'Finished a task'; send = true
+        finished(n, n.tasks?.[String(input.taskId)] ?? '', now)
       }
       if (event.tool_name === 'TodoWrite' && Array.isArray(input.todos)) {
         // A finished to-do is one egg, once, known by a short fingerprint of its words (the words are never sent).
         for (const t of input.todos) {
           if (t?.status !== 'completed') continue
           const key = 'todo:' + fingerprint(String(t.content ?? t.activeForm ?? ''))
-          if (!n.done.includes(key)) { n.done.push(key); n.eggs += 1; n.line = 'Finished a task'; send = true }
+          if (!n.done.includes(key)) {
+            n.done.push(key); n.eggs += 1; n.line = 'Finished a task'; send = true
+            finished(n, short(t.content ?? t.activeForm ?? ''), now)
+          }
         }
         if (input.todos.length !== n.total) { n.total = input.todos.length; send = true }
       }
       break
     }
-    case 'SubagentStop':
-      // A helper coming back with its work done is a finished task too.
-      if (n.helpers > 0) n.helpers -= 1
-      n.jobs = (n.jobs ?? []).slice(1)
-      n.eggs += 1; n.line = 'A helper finished'; send = true
+    case 'SubagentStart': {
+      // Claude Code says which helper took the job: from now on it is counted by its own id.
+      n.startSeen = true
+      const queue = n.queue ?? []
+      const job = queue.shift() ?? short(event.agent_type ?? 'a side job')
+      n.queue = queue
+      if (typeof event.agent_id === 'string') n.live = { ...(n.live ?? {}), [event.agent_id]: { job, at: now } }
+      n.line = `Sent a helper: ${job}`
+      send = true
+      break
+    }
+    case 'SubagentStop': {
+      // A helper coming back with its work done is a finished task: one egg, once, even if this fires again.
+      const id = typeof event.agent_id === 'string' ? event.agent_id : ''
+      const helper = n.live?.[id]
+      if (helper) {
+        delete n.live[id]
+        n.eggs += 1; n.line = 'A helper finished'; send = true
+        finished(n, 'helper:' + helper.job, now)
+      } else if (!n.startSeen && (n.queue ?? []).length) {
+        // An older Claude Code that doesn't name its helpers: count down the jobs sent.
+        const job = n.queue.shift()
+        n.eggs += 1; n.line = 'A helper finished'; send = true
+        finished(n, 'helper:' + job, now)
+      }
+      helpersNow(n, now)
       // The chat's own turn ended while helpers worked on: it is done when the last one comes back.
       if (n.turnOver && n.helpers === 0) Object.assign(n, { state: 'done', line: '', task: '', jobs: [], turnOver: false })
       break
+    }
     case 'PermissionRequest':
       n.state = 'needs'; n.line = 'Needs your OK'; send = true
       break
@@ -225,12 +270,14 @@ export function next(notes, event, now) {
       if (/permission|approv/i.test(String(event.message ?? ''))) { n.state = 'needs'; n.line = 'Needs your OK'; send = true }
       break
     case 'Stop':
+      helpersNow(n, now)
       // Helpers sent to work in the background keep going after the chat's own turn ends: it stays working for them.
       if (n.helpers > 0) Object.assign(n, { state: 'working', line: n.helpers === 1 ? 'A helper is still working' : `${n.helpers} helpers still working`, turnOver: true })
-      else Object.assign(n, { state: 'done', line: '', helpers: 0, task: '', jobs: [], turnOver: false })
+      else Object.assign(n, { state: 'done', line: '', task: '', turnOver: false })
       send = true
       break
   }
+  helpersNow(n, now)
   if (send) n.sentAt = now
   return { notes: n, send }
 }
@@ -265,6 +312,7 @@ async function main() {
     id, app: 'Claude Code', where: cloud ? 'cloud' : 'computer',
     project: typeof event.cwd === 'string' ? basename(event.cwd).slice(0, 60) : '',
     title: n.title ?? '', state: n.state, line: n.line, task: n.task ?? '', jobs: (n.jobs ?? []).slice(0, 3), eggs: n.eggs, total: n.total, helpers: n.helpers, since: n.since, at: now,
+    finished: (n.finished ?? []).slice(0, 5).map(f => f.text),
   }
   // On this Mac: straight into Perch's folder. Elsewhere (a cloud chat): to your relay.
   if (local) { try { writeLocal(local, { ...body, host: hostApp(process.env) }) } catch {} return }
