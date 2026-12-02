@@ -241,17 +241,24 @@ final class Murmuration {
 }
 
 
-// ---- The dance: every kind of bird comes out of the home, dances along the bottom of the screen, bows, goes home ----
+// ---- The dance ----
+// Every kind of bird bursts out of the home with a chirp, lines up along the bottom of the screen, congas, takes a
+// turn in the spotlight, builds a pyramid in the middle while confetti falls, bows, and flies home. About 12 seconds.
 final class Dance {
-    private struct Dancer { let layer: CALayer; let fly: [CGImage]; let party: [CGImage]; var x: CGFloat; var y: CGFloat }
+    private struct Dancer { let kind: String; let layer: CALayer; let fly: [CGImage]; let party: [CGImage]; var x: CGFloat; var y: CGFloat; var chirped = false }
+    private struct Bit { let layer: CALayer; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; var spin: CGFloat }
     private let panel: NSPanel
     private let root = CALayer()
+    private let spot = CAShapeLayer()
     private var dancers: [Dancer] = []
+    private var confetti: [Bit] = []
+    private var soloists: [Int] = []
     private var start = Date()
     private var door = CGPoint.zero
     private var clock: Timer?
     private var tick = 0
     var isOn: Bool { clock != nil }
+    var onChirp: ((String) -> Void)?
 
     init() {
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -268,13 +275,17 @@ final class Dance {
         panel.contentView = view
     }
 
-    /// Starts the dance from the home's door (on the screen). `kinds`: every bird that dances.
     func play(kinds: [String], from doorOnScreen: CGPoint) {
         guard !isOn, let area = NSScreen.main?.frame else { return }
         panel.setFrame(area, display: false)
         root.frame = CGRect(origin: .zero, size: area.size)
         root.sublayers?.forEach { $0.removeFromSuperlayer() }
         door = CGPoint(x: doorOnScreen.x - area.minX, y: doorOnScreen.y - area.minY)
+        // The spotlight, behind the birds.
+        spot.path = CGPath(ellipseIn: CGRect(x: -48, y: -14, width: 96, height: 150), transform: nil)
+        spot.fillColor = NSColor(calibratedRed: 1, green: 0.93, blue: 0.62, alpha: 0.28).cgColor
+        spot.isHidden = true
+        root.addSublayer(spot)
         dancers = kinds.map { kind in
             let layer = CALayer()
             layer.magnificationFilter = .nearest
@@ -282,13 +293,34 @@ final class Dance {
             layer.anchorPoint = CGPoint(x: 0.5, y: 0)
             layer.isHidden = true
             root.addSublayer(layer)
-            return Dancer(layer: layer, fly: Murmuration.frames(kind), party: Murmuration.frames(kind, mood: .done), x: door.x, y: door.y)
+            return Dancer(kind: kind, layer: layer, fly: Murmuration.frames(kind), party: Murmuration.frames(kind, mood: .done), x: door.x, y: door.y)
         }
+        soloists = Array(dancers.indices.shuffled().prefix(5))
+        confetti = []
         start = Date()
         panel.orderFrontRegardless()
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.step() }
         RunLoop.main.add(timer, forMode: .common)
         clock = timer
+    }
+
+    /// Where each bird stands in the pyramid: rows of 6, 5, 4, 3, 2 (and the rest on top), centred.
+    private func pyramidSpot(_ i: Int, width: CGFloat, floor: CGFloat) -> CGPoint {
+        var row = 0, first = 0, size = 6
+        while i >= first + size && size > 1 { first += size; row += 1; size -= 1 }
+        let col = i - first
+        return CGPoint(x: width / 2 + (CGFloat(col) - CGFloat(size - 1) / 2) * 38, y: floor + CGFloat(row) * 42)
+    }
+
+    private func burstConfetti(at p: CGPoint) {
+        let colors: [NSColor] = [.systemPink, .systemYellow, .systemTeal, .systemOrange, .systemPurple, .systemGreen]
+        for k in 0..<70 {
+            let layer = CALayer()
+            layer.bounds = CGRect(x: 0, y: 0, width: 6, height: k % 3 == 0 ? 6 : 4)
+            layer.backgroundColor = colors[k % colors.count].cgColor
+            root.addSublayer(layer)
+            confetti.append(Bit(layer: layer, x: p.x, y: p.y, vx: CGFloat.random(in: -9...9), vy: CGFloat.random(in: 6...16), spin: CGFloat.random(in: -0.4...0.4)))
+        }
     }
 
     private func step() {
@@ -299,59 +331,73 @@ final class Dance {
         let spacing = min(64, (area.width - 120) / n)
         let left = (area.width - spacing * (n - 1)) / 2
         let floor: CGFloat = 70
+        // The timeline.
+        let lineUp = 1.6, conga = 4.0, solosEnd = conga + Double(soloists.count) * 0.7, pyramid = solosEnd + 2.6, bow = pyramid + 0.9, home = bow + 1.4
+        if t >= solosEnd + 1.2 && confetti.isEmpty { burstConfetti(at: CGPoint(x: area.width / 2, y: floor + 200)) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        spot.isHidden = true
         for i in dancers.indices {
             var d = dancers[i]
             let fi = CGFloat(i)
             let lineX = left + fi * spacing
-            let out = 0.06 * Double(i)           // each one leaves the house a moment after the last
+            let k = t - 0.06 * Double(i)
             var x = d.x, y = d.y, scale: CGFloat = 1, faceLeft = false, flying = true, tilt: CGFloat = 0, squash: CGFloat = 1
-            let k = t - out
-            if k < 0 {
-                d.layer.isHidden = true
-                continue
-            } else if k < 1.3 {
-                // Out of the door and down to its place in the line.
-                let e = CGFloat(min(1, k / 1.3)), ease = e * e * (3 - 2 * e)
+            if k < 0 { d.layer.isHidden = true; dancers[i] = d; continue }
+            if k < lineUp {
+                // Out of the door with a chirp, and down to its place in the line.
+                if !d.chirped { d.chirped = true; onChirp?(d.kind) }
+                let e = CGFloat(min(1, k / lineUp)), ease = e * e * (3 - 2 * e)
                 x = door.x + (lineX - door.x) * ease
-                y = door.y + (floor - door.y) * ease + sin(ease * .pi) * 80
+                y = door.y + (floor - door.y) * ease + sin(ease * .pi) * 90
                 scale = min(1, CGFloat(k) * 4)
                 faceLeft = lineX < door.x
-            } else if t < 4.0 {
-                // Conga: the whole line sways side to side in a wave.
+            } else if t < conga {
                 flying = false
                 x = lineX + CGFloat(sin(t * 3)) * 40
                 y = floor + CGFloat(sin(t * 6 + Double(fi) * 0.6)) * 14
                 faceLeft = cos(t * 3) < 0
-            } else if t < 6.0 {
-                // Everyone hops together, turning on each beat.
+            } else if t < solosEnd {
+                // Solos: one bird at a time steps up into the spotlight and spins; the rest sway.
                 flying = false
+                let turn = Int((t - conga) / 0.7), s = soloists.indices.contains(turn) ? soloists[turn] : -1
                 x = lineX
-                y = floor + CGFloat(abs(sin(t * 7))) * 34
-                faceLeft = Int(t * 7 / .pi) % 2 == 0
-            } else if t < 7.4 {
-                // A wave from left to right.
+                if i == s {
+                    let p = CGFloat((t - conga).truncatingRemainder(dividingBy: 0.7) / 0.7)
+                    y = floor + sin(p * .pi) * 70
+                    faceLeft = Int(p * 6) % 2 == 0
+                    scale = 1.25
+                    spot.isHidden = false
+                    spot.position = CGPoint(x: x, y: floor - 6)
+                    if p < 0.03 { onChirp?(d.kind) }
+                } else {
+                    y = floor + CGFloat(abs(sin(t * 4 + Double(fi)))) * 6
+                    faceLeft = sin(t * 2) < 0
+                }
+            } else if t < pyramid {
+                // The pyramid, built from the bottom row up.
+                let target = pyramidSpot(i, width: area.width, floor: floor)
+                let e = CGFloat(min(1, (t - solosEnd) / 1.1)), ease = e * e * (3 - 2 * e)
+                x = lineX + (target.x - lineX) * ease
+                y = floor + (target.y - floor) * ease + sin(ease * .pi) * 30
+                flying = e < 1
+                if e >= 1 { y += CGFloat(abs(sin(t * 5 + Double(fi) * 0.3))) * 3 }
+                faceLeft = target.x < lineX && e < 1
+            } else if t < bow {
+                let target = pyramidSpot(i, width: area.width, floor: floor)
                 flying = false
-                x = lineX
-                let w = t - 6.0 - Double(fi) / Double(n) * 0.9
-                y = floor + (w > 0 && w < 0.35 ? CGFloat(sin(w / 0.35 * .pi)) * 44 : 0)
-            } else if t < 8.3 {
-                // A bow.
-                flying = false
-                x = lineX; y = floor
-                let b = CGFloat(sin(min(1, (t - 7.4) / 0.9) * .pi))
+                x = target.x; y = target.y
+                let b = CGFloat(sin(min(1, (t - pyramid) / 0.9) * .pi))
                 tilt = 0.45 * b; squash = 1 - 0.15 * b
             } else {
                 // Home through the door.
-                let e = CGFloat(min(1, (t - 8.3 - Double(fi) * 0.03) / 1.2))
-                if e <= 0 { x = lineX; y = floor } else {
-                    let ease = e * e * (3 - 2 * e)
-                    x = lineX + (door.x - lineX) * ease
-                    y = floor + (door.y - floor) * ease + sin(ease * .pi) * 80
-                    scale = max(0, 1 - max(0, ease - 0.7) / 0.3)
-                    faceLeft = door.x < lineX
-                }
+                let from = pyramidSpot(i, width: area.width, floor: floor)
+                let e = CGFloat(min(1, max(0, (t - bow - Double(fi) * 0.03) / 1.2)))
+                let ease = e * e * (3 - 2 * e)
+                x = from.x + (door.x - from.x) * ease
+                y = from.y + (door.y - from.y) * ease + sin(ease * .pi) * 90
+                scale = max(0, 1 - max(0, ease - 0.7) / 0.3)
+                faceLeft = door.x < from.x
             }
             d.x = x; d.y = y
             d.layer.isHidden = scale <= 0.02
@@ -363,8 +409,17 @@ final class Dance {
             d.layer.transform = transform
             dancers[i] = d
         }
+        // Confetti: thrown up, then drifting down, spinning.
+        for c in confetti.indices {
+            confetti[c].vy -= 0.35
+            confetti[c].vx *= 0.99
+            confetti[c].x += confetti[c].vx
+            confetti[c].y += confetti[c].vy
+            confetti[c].layer.position = CGPoint(x: confetti[c].x, y: confetti[c].y)
+            confetti[c].layer.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(tick) * confetti[c].spin))
+        }
         CATransaction.commit()
-        if t > 8.3 + 1.2 + Double(dancers.count) * 0.03 + 0.2 { stop() }
+        if t > home + Double(dancers.count) * 0.03 + 0.2 { stop() }
     }
 
     private func stop() {
@@ -372,6 +427,7 @@ final class Dance {
         clock = nil
         root.sublayers?.forEach { $0.removeFromSuperlayer() }
         dancers = []
+        confetti = []
         panel.orderOut(nil)
     }
 }

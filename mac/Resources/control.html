@@ -429,9 +429,9 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
   function drawSettings() {
     const st = S.settings;
     const cloud = st.liveOk
-      ? `${setRow('Cloud chats', 'Your Claude chats on claude.ai are connected. Nothing to do here.', '<span class="pill ok"><i></i>Connected</span>')}
+      ? `${setRow('Cloud chats', `${esc(st.live)} From ${esc((st.relay || '').replace(/^https?:\/\//, '') || 'your relay')}.`, '<span class="pill ok"><i></i>Connected</span>')}
          <details class="set"><summary class="linkish">Set up cloud chats on a different relay</summary>${cloudBox()}<div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="Key saved. Paste a new one to change it"><button type="button" class="btn" data-act="saveKey">Save</button></div></details>`
-      : `<details class="set"><summary><b>Cloud chats</b> <span class="pill"><i></i>Optional</span></summary>${cloudBox()}
+      : `<details class="set"${st.hasKey ? ' open' : ''}><summary><b>Cloud chats</b> <span class="pill${st.hasKey ? ' off' : ''}"><i></i>${st.hasKey ? 'Not getting reports' : 'Optional'}</span></summary>${st.hasKey ? `<span class="hint">${esc(st.live)} Asking ${esc((st.relay || '').replace(/^https?:\/\//, '') || 'no address yet')}.</span>` : ''}${cloudBox()}
          <div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="${st.hasKey ? 'Key saved. Paste a new one to change it' : 'Your FlockAgents key (FlockAgents makes one for you)'}"><button type="button" class="btn" data-act="saveKey">Save</button><button type="button" class="btn" data-act="pasteKey">Paste</button></div></details>`;
     $('#settings').innerHTML = `<div class="pane"><div class="groups">
       <section class="group-card"><h3>Your AI</h3><div class="set"><span class="hint">The apps that tell FlockAgents what they're doing.</span>${conns()}</div>${cloud}</section>
@@ -463,7 +463,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
     const games = [
       { bird: 'cardinal', mood: 'onit', name: 'Murmuration', text: 'Your agents come out and follow your pointer. Move fast to shake some loose, click to split them up.', how: `<span class="chip"><kbd class="key">⌥</kbd><kbd class="key">X</kbd></span><button type="button" class="btn primary" data-act="murmur">${p.murmurOut ? 'Bring them home' : 'Start'}</button>` },
       { bird: 'flamingo', mood: 'hum', name: 'Dance', text: 'Every kind of bird comes out and dances along the bottom of your screen.', how: `<button type="button" class="btn primary" data-act="dance">Dance now</button><span class="chip">${S.settings.autoDance ? 'Also after a big task' : 'Only when you ask'}</span>` },
-      { bird: 'canary', mood: 'done', name: 'Bird Choir', text: 'Double-click a bird on the perch and it chirps. Each one has its own song.', how: `<span class="chip">Double-click a bird</span><span class="chip">${S.settings.sounds ? 'Sounds on' : 'Sounds off'}</span>` },
+      { bird: 'canary', mood: 'done', name: 'Bird Choir', text: 'Double-click a bird on the perch and it chirps. Each one has its own song.', how: `<button type="button" class="btn" data-act="chirp">Hear a chirp</button><span class="chip">Double-click a bird</span><span class="chip">${S.settings.sounds ? 'Sounds on' : 'Sounds off'}</span>` },
       { bird: 'penguin', mood: 'still', name: 'Bird Stack', text: 'Drag a bird on the perch onto another one. Stack them up until the tower wobbles over.', how: `<span class="chip">Drag a bird onto a bird</span>${p.bestStack ? `<span class="chip">Tallest: ${p.bestStack}</span>` : ''}` },
       { bird: 'chicken', mood: 'egg', name: 'Egg Toss', text: 'Pull an egg back from the nest and let go. Catch it back in the nest to keep your streak.', how: `<span class="chip">Pull an egg from the nest</span>${p.bestToss ? `<span class="chip">Best streak: ${p.bestToss}</span>` : ''}` },
     ];

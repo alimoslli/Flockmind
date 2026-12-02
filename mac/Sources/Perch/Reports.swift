@@ -79,6 +79,8 @@ final class ReportReader {
     func saveServer(_ address: String) {
         var clean = address.trimmingCharacters(in: .whitespacesAndNewlines)
         while clean.hasSuffix("/") { clean.removeLast() }
+        // An address typed without https:// still counts.
+        if !clean.contains("://") { clean = "https://" + clean }
         guard let url = URL(string: clean), url.scheme == "https", url.host != nil else { return }
         defaults.set(clean, forKey: "server")
     }

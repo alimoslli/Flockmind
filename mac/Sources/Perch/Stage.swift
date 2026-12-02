@@ -20,6 +20,8 @@ struct StageBird {
     var needs = false
     /// It needs you, and here is what it is asking (a plain sentence), when known.
     var ask = ""
+    /// The bird of the chat you're in: it shows its name, so you can tell which one is yours.
+    var isYou = false
 }
 
 /// Where the bird of the chat you're in lives.
@@ -113,7 +115,7 @@ final class HomeView: NSView {
     var perched: [StageBird] = [] { didSet { needsDisplay = true } }
     var extra = 0
     var state = HomeState()
-    var perchLength: CGFloat = 170
+    var perchLength: CGFloat = 240
     var side: Side = .right { didSet { needsDisplay = true } }
     var tick = 0
     /// Birds away on a trip to the nest (not drawn on the perch meanwhile).
@@ -162,7 +164,7 @@ final class HomeView: NSView {
     private var perchY: CGFloat { houseRect.minY + perchDrop }
     /// The perch's free end.
     /// The perch as drawn: your length while anyone sits on it; with nobody at all it slides back to a short stub.
-    private var shownLength: CGFloat = 170
+    private var shownLength: CGFloat = 240
     private var tipX: CGFloat { left ? houseRect.maxX + shownLength : houseRect.minX - shownLength }
     private var room: CGFloat { (perchLength - 14) / CGFloat(max(1, perched.count)) }
     private func birdRect(_ slot: Int) -> CGRect {
@@ -262,10 +264,10 @@ final class HomeView: NSView {
         ctx.setShouldAntialias(true)
         // Bubbles: neighbours take turns low and high so each has room without covering another.
         // Two-line bubbles are up to 34 points tall, so the high ones sit 38 points up and never touch the low ones.
-        for (i, bird) in perched.enumerated() where !away.contains(bird.id) && !bird.line.isEmpty && !hidden.contains(bird.id) && (stacks[bird.id] ?? []).isEmpty {
+        for (i, bird) in perched.enumerated() where !away.contains(bird.id) && (!bird.line.isEmpty || bird.isYou) && !hidden.contains(bird.id) && (stacks[bird.id] ?? []).isEmpty {
             let r = birdRect(i)
             let lift: CGFloat = perched.count > 1 && i % 2 == 1 ? 38 : 0
-            drawBubble(name: nil, line: bird.line, kind: bird.kind, centerX: r.midX, bottom: r.minY - 6 - lift, maxWidth: max(96, min(170, room * 2 - 12)), tail: 6 + lift, in: bounds)
+            drawBubble(name: bird.isYou ? bird.name : nil, line: bird.line, kind: bird.kind, centerX: r.midX, bottom: r.minY - 6 - lift, maxWidth: max(96, min(190, room * 2 - 12)), tail: 6 + lift, in: bounds)
         }
         if extra > 0 { chip("+\(extra)", at: CGPoint(x: left ? tipX - 22 : tipX + 2, y: perchY - 22)) }
         // How many tasks got done today, under the nest.
@@ -360,7 +362,7 @@ final class HomeView: NSView {
         case let .tip(startX, startLength):
             moved = true
             let pulled = left ? now.x - startX : startX - now.x
-            onLength?(max(90, min(220, startLength + pulled)))
+            onLength?(max(120, min(340, startLength + pulled)))
         case let .house(startY, startOrigin):
             if abs(now.y - startY) > 4 { moved = true }
             if moved { onMoved?(startOrigin + now.y - startY) }
@@ -618,7 +620,7 @@ final class Stage {
     private var basePerched: [StageBird] = []
 
     init() {
-        homePanel = overlayPanel(size: NSSize(width: HomeView.width(perch: 170), height: HomeView.height))
+        homePanel = overlayPanel(size: NSSize(width: HomeView.width(perch: 240), height: HomeView.height))
         homePanel.contentView = home
         home.onHouse = { [weak self] in self?.onHouse?() }
         home.onBird = { [weak self] id in self?.onOpen?(id) }
@@ -637,6 +639,7 @@ final class Stage {
             if wanted != self.side { self.side = wanted; self.onSide?(wanted) }
         }
         home.onChirp = { [weak self] kind in self?.onChirp?(kind) }
+        dance.onChirp = { [weak self] kind in self?.onChirp?(kind) }
         home.onStacked = { [weak self] height in self?.onStacked?(height) }
         home.onToss = { [weak self] from, v in self?.throwEgg(from: from, v: v) }
         murmur.onHome = { [weak self] in
@@ -771,7 +774,8 @@ final class Stage {
 
     private func layoutPerch() {
         var list = basePerched
-        if youIsPerched, let you = you, !list.contains(where: { $0.id == you.id }) { list.insert(you, at: 0) }
+        // Your chat's bird sits at the open end of the perch, away from the house, with its name showing.
+        if youIsPerched, var you = you, !list.contains(where: { $0.id == you.id }) { you.isYou = true; list.append(you) }
         home.perched = list
     }
 

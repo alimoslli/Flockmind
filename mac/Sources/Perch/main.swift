@@ -571,14 +571,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let fits = max(1, Int((stage.home.perchLength - 14) / 50))
         stage.chatWindow = open.first(where: { $0.isFront && $0.key == frontKey })?.windowFrame
         let working = all.contains { $0.state == .working || $0.state == .thinking }
-        // The perch is never empty while you have agents: working ones first, with their bubbles; any room left goes to
-        // the ones you used most recently, dozing quietly (no bubble).
+        // The perch: working agents first, with their helpers. Sleeping agents only fill the room that's left, up to
+        // about three quarters of the perch (never fewer than four birds when there are that many), so it never
+        // looks empty and working birds always have room for their helper chicks.
         var sitting = resting.prefix(fits).map(stageBird)
-        if sitting.count < fits {
+        let target = min(fits, max(4, Int((Double(fits) * 0.75).rounded(.up))))
+        let helperRoom = resting.prefix(fits).filter { $0.helpers > 0 }.count
+        let room = target - sitting.count - helperRoom
+        if room > 0 {
             let taken = Set(resting.map { $0.id } + [you?.id ?? ""])
             let dozers = all.filter { !taken.contains($0.id) && $0.state != .needsYou && now.timeIntervalSince($0.lastActive) < 7 * 86_400 }
                 .sorted { $0.lastActive > $1.lastActive }
-                .prefix(fits - sitting.count)
+                .prefix(room)
                 .map { agent -> StageBird in var bird = stageBird(agent); bird.mood = .asleep; bird.line = ""; bird.helpers = 0; return bird }
             sitting += dozers
         }
@@ -855,6 +859,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.pushCenter() }
         case "dance":
             danceNow()
+        case "chirp":
+            let was = choir.on
+            choir.on = true
+            choir.chirp(kindOrder.randomElement() ?? "canary")
+            choir.on = was
         case "welcomeDone":
             defaults.set(true, forKey: "welcomeDone")
             pushCenter()
