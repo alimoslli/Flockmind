@@ -69,7 +69,8 @@ enum Connectors {
                 var hooks = root["hooks"] as? [String: Any] ?? [:]
                 for event in events {
                     var groups = withoutPerch(hooks[event] as? [[String: Any]] ?? [])
-                    groups.append(["hooks": [["type": "command", "command": command("codex"), "timeout": 5, "async": true]]])
+                    // Codex lets the Interrupt hook run for 3 seconds at most.
+                    groups.append(["hooks": [["type": "command", "command": command("codex"), "timeout": event == "Interrupt" ? 3 : 5, "async": true]]])
                     hooks[event] = groups
                 }
                 root["hooks"] = hooks
