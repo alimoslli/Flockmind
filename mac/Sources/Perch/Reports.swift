@@ -6,6 +6,10 @@ import Foundation
 /// What an agent last said about itself.
 struct Report: Codable {
     var id: String
+    /// Which AI it is ("Claude Code", "Codex", "Cursor"). Missing in reports kept by older builds.
+    var app: String? = nil
+    /// The Mac app to bring forward to reach this agent (its terminal or editor), for agents on this Mac.
+    var host: String? = nil
     var isCloud: Bool
     var project: String
     /// The chat's own name, as the chat reported it.
@@ -41,16 +45,37 @@ final class ReportReader {
     private let keyFile: URL
     private let defaults = UserDefaults.standard
     /// In plain words, how the connection is doing. Shown in the control center.
-    private(set) var status = "No Perch key yet."
+    private(set) var status = "Cloud chats aren't set up."
     private(set) var isLive = false
 
     init() {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Perch", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         keyFile = folder.appendingPathComponent("key")
+        // The last chat list is kept on this Mac too, so a restart of Perch or of the Perch service never loses it.
+        if let data = defaults.data(forKey: "roster"), let kept = try? JSONDecoder().decode([RosterChat].self, from: data) {
+            roster = kept
+            rosterAt = Date(timeIntervalSince1970: defaults.double(forKey: "rosterAt"))
+        }
     }
 
+    private func keepRoster(_ chats: [RosterChat], at: Date) {
+        guard at > rosterAt else { return }
+        roster = chats
+        rosterAt = at
+        if let data = try? JSONEncoder().encode(chats) { defaults.set(data, forKey: "roster") }
+        defaults.set(at.timeIntervalSince1970, forKey: "rosterAt")
+    }
+
+    /// Your relay for cloud chats (see the README). Saved when you set up cloud chats.
     var server: String { defaults.string(forKey: "server") ?? "https://perch-ali-b745.vercel.app" }
+
+    func saveServer(_ address: String) {
+        var clean = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        while clean.hasSuffix("/") { clean.removeLast() }
+        guard let url = URL(string: clean), url.scheme == "https", url.host != nil else { return }
+        defaults.set(clean, forKey: "server")
+    }
 
     /// Your Perch key, kept in a file only you can read.
     var key: String {
@@ -61,15 +86,18 @@ final class ReportReader {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
         try? clean.write(to: keyFile, atomically: true, encoding: .utf8)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyFile.path)
-        status = clean.isEmpty ? "No Perch key yet." : "Checking your key."
+        status = clean.isEmpty ? "Cloud chats aren't set up." : "Checking your key."
         isLive = false
     }
 
     /// Asks the service for every agent's last report. Calls back on the main thread; nil means it could not ask.
+    /// Whether cloud chats are set up (a key saved). Agents on this Mac need none of this.
+    var cloudOn: Bool { !key.isEmpty }
+
     func fetch(_ done: @escaping ([Report]?) -> Void) {
         let key = self.key
         guard !key.isEmpty, let url = URL(string: server + "/api/flock") else {
-            status = "No Perch key yet."
+            status = "Cloud chats aren't set up."
             isLive = false
             done(nil)
             return
@@ -90,6 +118,7 @@ final class ReportReader {
                     guard let id = row["id"] as? String, let state = row["state"] as? String else { return nil }
                     return Report(
                         id: id,
+                        app: row["app"] as? String,
                         isCloud: (row["where"] as? String) == "cloud",
                         project: row["project"] as? String ?? "",
                         title: row["title"] as? String ?? "",
@@ -111,7 +140,7 @@ final class ReportReader {
                                           updatedAt: Date(timeIntervalSince1970: number(c["updatedAt"]) / 1000),
                                           waitingFor: c["waitingFor"] as? String ?? "", scheduled: (c["scheduled"] as? Bool) ?? false)
                     }
-                    DispatchQueue.main.async { self?.roster = found; self?.rosterAt = at }
+                    DispatchQueue.main.async { self?.keepRoster(found, at: at) }
                 }
                 let count = reports?.count ?? 0
                 status = count == 0 ? "Connected. No agent has reported yet." : (count == 1 ? "Live. 1 agent is reporting." : "Live. \(count) agents are reporting.")

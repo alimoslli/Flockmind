@@ -12,14 +12,39 @@ cp Info.plist build/Perch.app/Contents/Info.plist
 BUILD="${BUILD_NUMBER:-0}"
 plutil -replace CFBundleVersion -string "$BUILD" build/Perch.app/Contents/Info.plist
 plutil -replace CFBundleShortVersionString -string "1.1.$BUILD" build/Perch.app/Contents/Info.plist
+# The Apple developer team this build trusts for updates (see docs/developer-account.md). Empty until there is one.
+if [ -n "${PERCH_TEAM_ID:-}" ]; then plutil -replace PerchTeamID -string "$PERCH_TEAM_ID" build/Perch.app/Contents/Info.plist; fi
 cp Resources/control.html build/Perch.app/Contents/Resources/control.html
 cp Resources/birds.js build/Perch.app/Contents/Resources/birds.js
 # The logo: the PNGs in Icon/ become one Mac icon file.
 rm -rf build/Perch.iconset && cp -R Icon build/Perch.iconset
 iconutil -c icns build/Perch.iconset -o build/Perch.app/Contents/Resources/Perch.icns
-# Signed with Perch's own certificate when the build has it (the PERCH_SIGN_P12 secret): every build then has the
-# same identity, so the Mac keeps Perch's permission across updates. Without it, signed "ad hoc" as before.
-if [ -n "${PERCH_SIGN_P12:-}" ]; then
+# Three ways to sign, best first:
+#  1. Apple's Developer ID (the APPLE_* secrets): signed, notarized by Apple and stapled, so anyone can open it with
+#     no warning. See docs/developer-account.md.
+#  2. Perch's own certificate (the PERCH_SIGN_P12 secret): every build has the same identity, so the Mac keeps
+#     Perch's permission across updates. People see "unidentified developer" the first time.
+#  3. "Ad hoc", for building on your own Mac.
+if [ -n "${APPLE_DEVELOPER_ID_P12:-}" ] && [ -n "${APPLE_API_KEY_P8:-}" ]; then
+  KEYCHAIN="$PWD/build/perch-devid.keychain-db"
+  echo "$APPLE_DEVELOPER_ID_P12" | base64 --decode > build/devid.p12
+  security create-keychain -p perch "$KEYCHAIN"
+  security set-keychain-settings "$KEYCHAIN"
+  security unlock-keychain -p perch "$KEYCHAIN"
+  security import build/devid.p12 -k "$KEYCHAIN" -P "${APPLE_DEVELOPER_ID_PASSWORD:-}" -T /usr/bin/codesign
+  security set-key-partition-list -S apple-tool:,apple: -s -k perch "$KEYCHAIN" >/dev/null
+  rm -f build/devid.p12
+  security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+  HASH=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Developer ID Application/ {print $2; exit}')
+  codesign --force --deep --options runtime --timestamp --keychain "$KEYCHAIN" --sign "$HASH" build/Perch.app
+  # Apple checks the app (notarization) and the ticket is stapled to it, so it opens offline with no warning.
+  echo "$APPLE_API_KEY_P8" > build/notary.p8
+  (cd build && ditto -c -k --keepParent Perch.app Perch-notarize.zip)
+  xcrun notarytool submit build/Perch-notarize.zip --key build/notary.p8 --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+  xcrun stapler staple build/Perch.app
+  rm -f build/notary.p8 build/Perch-notarize.zip
+  security delete-keychain "$KEYCHAIN"
+elif [ -n "${PERCH_SIGN_P12:-}" ]; then
   KEYCHAIN="$PWD/build/perch-sign.keychain-db"
   echo "$PERCH_SIGN_P12" | base64 --decode > build/perch-sign.p12
   security create-keychain -p perch "$KEYCHAIN"

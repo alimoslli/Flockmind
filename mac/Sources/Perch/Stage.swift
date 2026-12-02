@@ -46,25 +46,34 @@ func bubbleLook(_ kind: String) -> (bg: NSColor, ink: NSColor) {
 
 private let bubbleText = hexColor("#2a2433")
 
-/// Draws a one-line bubble whose tail points down at (x, bottom + tail). Returns its frame.
+/// Draws a bubble whose tail points down at (x, bottom + tail). Short words fit on one line; longer ones wrap onto a
+/// second line instead of being cut off. Returns its frame.
 @discardableResult
 func drawBubble(name: String?, line: String, kind: String, centerX: CGFloat, bottom: CGFloat, maxWidth: CGFloat, tail: CGFloat, in bounds: CGRect) -> CGRect {
     let look = bubbleLook(kind)
     let style = NSMutableParagraphStyle()
-    style.lineBreakMode = .byTruncatingTail
+    style.lineBreakMode = .byWordWrapping
+    style.lineSpacing = 0
     let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
     let words = NSMutableAttributedString()
-    if let name = name, !name.isEmpty { words.append(NSAttributedString(string: name + " ", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: look.ink])) }
+    if let name = name, !name.isEmpty { words.append(NSAttributedString(string: name + "  ", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: look.ink])) }
     words.append(NSAttributedString(string: line, attributes: [.font: font, .foregroundColor: bubbleText]))
     words.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: words.length))
-    let width = min(maxWidth, ceil(words.size().width) + 18)
-    let height: CGFloat = 21
+    let padX: CGFloat = 9, padY: CGFloat = 4
+    let oneLine = ceil(words.size().width)
+    let textWidth = min(maxWidth - padX * 2, oneLine + 1)
+    // At most two lines: the words get the room they need, never a "…" in the middle of a word.
+    let lineHeight = ceil(font.ascender - font.descender + font.leading) + 1
+    let measured = ceil(words.boundingRect(with: NSSize(width: textWidth, height: 400), options: [.usesLineFragmentOrigin]).height)
+    let textHeight = min(lineHeight * 2, max(lineHeight, measured))
+    let width = (textWidth + padX * 2).rounded(.up)
+    let height = (textHeight + padY * 2).rounded(.up)
     var x = (centerX - width / 2).rounded()
     x = max(bounds.minX + 2, min(x, bounds.maxX - width - 2))
     let frame = CGRect(x: x, y: bottom - height, width: width, height: height)
     notched(frame, look.ink)
     notched(frame.insetBy(dx: 2, dy: 2), look.bg)
-    words.draw(with: frame.insetBy(dx: 8, dy: 3).offsetBy(dx: 0, dy: 1), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    words.draw(with: CGRect(x: frame.minX + padX, y: frame.minY + padY, width: textWidth, height: textHeight + 1), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     // A two-step pixel tail.
     look.ink.setFill()
     NSRect(x: centerX - 3, y: frame.maxY, width: 6, height: 3).fill()
@@ -143,8 +152,9 @@ final class HomeView: NSView {
         // Bubbles: neighbours take turns low and high so each has room without covering another.
         for (i, bird) in perched.enumerated() {
             let r = birdRect(i)
-            let lift: CGFloat = i % 2 == 1 ? 30 : 0
-            drawBubble(name: nil, line: bird.line, kind: bird.kind, centerX: r.midX, bottom: r.minY - 6 - lift, maxWidth: max(70, min(170, room * 2 - 12)), tail: 6 + lift, in: bounds)
+            // Two-line bubbles are up to 34 points tall, so the high ones sit 38 points up and never touch the low ones.
+            let lift: CGFloat = perched.count > 1 && i % 2 == 1 ? 38 : 0
+            drawBubble(name: nil, line: bird.line, kind: bird.kind, centerX: r.midX, bottom: r.minY - 6 - lift, maxWidth: max(96, min(170, room * 2 - 12)), tail: 6 + lift, in: bounds)
         }
         if extra > 0 { chip("+\(extra)", at: CGPoint(x: tipX + 2, y: perchY - 22)) }
         // How many tasks got done today, under the house.

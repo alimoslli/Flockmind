@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isWatching = false
     private var isReading = false
     private var isFetching = false
+    private var localNewest = Date.distantPast
+    private var localCount = -1
 
     // What Perch knows, from three places.
     /// Claude Code on this Mac, read from its own files.
@@ -66,6 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var startedAt: [String: Date] = [:]
     /// What each chat was last working on, so a finished task can be named.
     private var lastTask: [String: String] = [:]
+    /// A "needs you" you have already looked at (you opened its chat or tapped its bird), by report and its time.
+    /// It stays quiet until that chat reports something new.
+    private var seenNeeds: [String: Date] = [:]
+    private var frontSince: (id: String, at: Date) = ("", .distantPast)
     /// Tasks finished today, newest last.
     private var doneLog: [DoneItem] = []
 
@@ -142,9 +148,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
             let found = self.reader.read()
+            // Agents on this Mac that report through their own hooks (Codex, Cursor, …).
+            let local = LocalReports.read()
             DispatchQueue.main.async {
                 self.isReading = false
                 self.agents = found
+                let newest = local.map { $0.at }.max() ?? .distantPast
+                if newest > self.localNewest || local.count != self.localCount {
+                    self.localNewest = newest
+                    self.localCount = local.count
+                    self.mergeReports(local)
+                }
                 self.afterNews()
             }
         }
@@ -276,13 +290,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func agent(for report: Report) -> Agent {
         let id = reportId(report)
         let listed = reports.roster.first { $0.id == report.id }?.title ?? ""
-        let title = seen[id]?.title ?? (!listed.isEmpty ? listed : (!report.title.isEmpty ? report.title : (report.project.isEmpty ? "A Claude Code chat" : "A chat in \(report.project)")))
+        let title = seen[id]?.title ?? (!listed.isEmpty ? listed : (!report.title.isEmpty ? report.title : (report.project.isEmpty ? "A \(report.app ?? "Claude Code") chat" : "\(report.app.map { $0 == "Claude Code" ? "" : $0 + " · " } ?? "")\(report.project)")))
         let quiet = Date().timeIntervalSince(report.at)
         let state: AgentState
         // Working: a step in the last minute and a half. Thinking: still on its turn but quiet (writing or thinking).
         // A turn silent for fifteen minutes has stopped somewhere: idle. Done: its turn ended, your turn, for half an
         // hour; then idle. Needs you: until it is answered (or an hour).
         switch report.state {
+        case "needs" where seenNeeds[report.id] == report.at: state = .finished
         case "needs": state = quiet < 3600 ? .needsYou : .resting
         case "working": state = quiet < 90 ? .working : (quiet < 900 ? .thinking : .resting)
         default: state = quiet < 1800 ? .finished : .resting
@@ -333,20 +348,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return reported + chats + listed + agents.filter { !names.contains($0.title.lowercased()) }
     }
 
-    /// A chat from Claude's own list. Its state is as of the last sync: working or waiting on you only while that is
-    /// recent, otherwise idle since it was last used.
+    /// A chat from Claude's own list. The list only says which chats exist and when each was last used: it is never
+    /// trusted to say a chat needs you (its "waiting" tag can be a day old), so only a chat's own live report can call a
+    /// bird over. It counts as working only while it was busy in the last ten minutes.
     private func agent(for chat: RosterChat) -> Agent {
         let id = seen.keys.first { $0.hasSuffix(chat.id) } ?? "report:\(chat.id)"
-        let fresh = Date().timeIntervalSince(reports.rosterAt) < 2 * 3600
+        let quiet = Date().timeIntervalSince(chat.updatedAt)
         let state: AgentState
-        switch chat.status {
-        case "working" where fresh: state = .working
-        case "waiting" where fresh: state = .needsYou
-        default: state = Date().timeIntervalSince(chat.updatedAt) < 1800 ? .finished : .resting
-        }
+        if chat.status == "working" && quiet < 600 && Date().timeIntervalSince(reports.rosterAt) < 600 { state = .working }
+        else { state = quiet < 1800 ? .finished : .resting }
         return Agent(id: id, title: seen[id]?.title ?? (chat.title.isEmpty ? "A chat" : chat.title), project: "", state: state,
-                     step: state == .needsYou ? (chat.waitingFor.isEmpty ? "Waiting for you" : chat.waitingFor) : "",
-                     lastActive: chat.updatedAt, eggs: 0, helpers: 0)
+                     step: "", lastActive: chat.updatedAt, eggs: 0, helpers: 0)
     }
 
     /// The agent the bird stands for: the one you chose, else the chat you have open, else whichever is busiest.
@@ -422,6 +434,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Takes you to an agent's chat: brings Claude to the front, or opens the chat's page when Claude isn't running.
     /// Perch still only looks: this opens a window, it sends nothing to the agent.
     private func openChat(_ id: String) {
+        markSeen(id)
+        // An agent on this Mac (Codex, Cursor, …): bring its own app or terminal forward.
+        if seen[id] == nil, let report = remote.first(where: { "report:\($0.id)" == id }), !report.isCloud {
+            let names = [report.host, report.app].compactMap { $0 }.filter { !$0.isEmpty && $0 != "Claude Code" }
+            for name in names {
+                if let running = NSWorkspace.shared.runningApplications.first(where: { $0.activationPolicy == .regular && ($0.localizedName ?? "") == name }) {
+                    running.activate(options: [.activateAllWindows])
+                    return
+                }
+            }
+        }
         let appName = seen[id]?.app ?? "Claude"
         if let running = NSWorkspace.shared.runningApplications.first(where: { $0.activationPolicy == .regular && ($0.localizedName ?? "") == appName }) {
             running.activate(options: [.activateAllWindows])
@@ -430,6 +453,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var path = ""
         if let range = id.range(of: "session_") { path = "/code/" + String(id[range.lowerBound...]) }
         if let url = URL(string: "https://claude.ai" + path) { NSWorkspace.shared.open(url) }
+    }
+
+    /// You looked at this chat: its "needs you" is answered as far as the birds go.
+    private func markSeen(_ id: String) {
+        if let report = remote.first(where: { reportId($0) == id }), report.state == "needs" { seenNeeds[report.id] = report.at }
     }
 
     // ---- What's on the screen ----
@@ -448,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .needsYou:
             mood = .needsYou
             // What it is waiting on, in its own words: a question, a plan to approve, or a permission.
-            line = (agent.step.isEmpty || agent.step == "Needs your OK" ? "Needs your OK" : agent.step) + " · tap me"
+            line = agent.step.isEmpty || agent.step == "Needs your OK" ? "needs your OK" : agent.step.prefix(1).lowercased() + agent.step.dropFirst()
         case .working:
             let habits: [Mood] = [.working, .working, .peck, .working, .hum]
             mood = habits[Int(now.timeIntervalSinceReferenceDate / 2.6) % habits.count]
@@ -466,12 +494,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let started = startedAt[agent.id], now.timeIntervalSince(started) < 2.5, agent.state == .working || agent.state == .thinking { mood = .onIt; line = "On it!" }
         let name = agent.title.hasPrefix("LF ") ? String(agent.title.dropFirst(3)) : agent.title
         return StageBird(id: agent.id, kind: kind(of: agent.id), mood: mood, name: short(name, 18), line: line, helpers: agent.helpers,
-                         needs: agent.state == .needsYou, ask: agent.task.isEmpty ? "" : "It was working on: \(agent.task)")
+                         needs: agent.state == .needsYou, ask: agent.state != .needsYou ? "" : [agent.step.isEmpty ? "" : agent.step + ".", agent.task.isEmpty ? "" : "It was working on: \(agent.task)."].filter { !$0.isEmpty }.joined(separator: " "))
     }
 
     private func refreshBird() {
-        let all = live
         let now = Date()
+        // Having a chat that needs you open in front for a few seconds counts as looking at it.
+        if let front = youAgent?.id {
+            if frontSince.id != front { frontSince = (front, now) } else if now.timeIntervalSince(frontSince.at) > 4 { markSeen(front) }
+        } else { frontSince = ("", now) }
+        let all = live
         let you = youAgent
         let needy = all.filter { $0.state == .needsYou }
         let resting = all.filter { agent in

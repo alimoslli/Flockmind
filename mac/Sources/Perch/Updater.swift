@@ -9,6 +9,13 @@ final class Updater {
     private let latest = URL(string: "https://api.github.com/repos/alimoslli/Perch/releases/latest")!
     /// The fingerprint of Perch's own signing certificate. A download signed with anything else is never installed.
     private let pinnedCertificate = "36ab8b6bc82bc6cb92040f70bf1553f44167953a"
+    /// Once Perch has an Apple developer account, builds are signed with its Developer ID instead. This build only
+    /// trusts that team when it was built knowing the team's id (PerchTeamID in Info.plist), so the switch is safe:
+    /// one self-signed build that knows the team ships first, then the Developer ID builds.
+    private var teamId: String {
+        let id = (Bundle.main.object(forInfoDictionaryKey: "PerchTeamID") as? String ?? "").trimmingCharacters(in: .whitespaces)
+        return id.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil ? id : ""
+    }
     private var busy = false
 
     /// What the last check found, in plain words.
@@ -43,7 +50,7 @@ final class Updater {
                   let zip = assets.first(where: { ($0["name"] as? String) == "Perch.zip" })?["browser_download_url"] as? String,
                   let zipURL = URL(string: zip), zipURL.host == "github.com" || zipURL.host?.hasSuffix(".githubusercontent.com") == true
             else { return self.finish("Can't reach the downloads page right now.", done) }
-            guard newest > self.build else { return self.finish("Perch is up to date (0.12.\(self.build)).", done) }
+            guard newest > self.build else { return self.finish("Perch is up to date (build \(self.build)).", done) }
             self.download(zipURL, newest: newest, ready: ready, done: done)
         }.resume()
     }
@@ -77,7 +84,12 @@ final class Updater {
     private func isPerch(_ app: URL) -> Bool {
         guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path]).ok else { return false }
         let requirement = run("/usr/bin/codesign", ["-d", "-r-", app.path]).output.lowercased()
-        return requirement.contains("identifier \"app.perch.mac\"") && requirement.contains(pinnedCertificate)
+        if requirement.contains("identifier \"app.perch.mac\"") && requirement.contains(pinnedCertificate) { return true }
+        // Signed by Apple's Developer ID for Perch's own team (and notarized by Apple), when this build knows the team.
+        guard !teamId.isEmpty else { return false }
+        let rule = "=anchor apple generic and identifier \"app.perch.mac\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"\(teamId)\""
+        guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", rule, app.path]).ok else { return false }
+        return run("/usr/sbin/spctl", ["--assess", "--type", "execute", app.path]).ok
     }
 
     private func whenReady(_ ready: @escaping () -> Bool, then: @escaping () -> Void) {
