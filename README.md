@@ -5,7 +5,10 @@
 Every chat you have with Claude Code, Codex or Cursor gets its own pixel bird. The birds live in a small home on the
 edge of your screen, so you can look away while they work:
 
-- **Working birds sit on the perch**, each with a bubble saying what its chat is doing ("Writing code · 4 min").
+- **Working birds sit on the perch.** Point at one and it holds up a label saying what its chat is doing ("Writing the
+  plan"); the bird of the chat you have open always shows its own.
+- **When you hit your usage limit**, that bird plays dead on its back until the limit lifts, and FlockAgents warns you at
+  80% and 95% before you get there (turn on **Usage limit** under Your AI).
 - **A bird flies to you when a chat needs you.** Tap it and FlockAgents takes you straight to that chat.
 - **Finished tasks are eggs** that fly into the home. Your 100th one hatches the rarest bird.
 - **The FlockAgents window** (click the home) lists every chat: what needs you, what's working, what got done today.
