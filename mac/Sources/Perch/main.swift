@@ -333,7 +333,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch report.state {
         case "needs" where seenNeeds[report.id] == report.at: state = .finished
         case "needs": state = quiet < 3600 ? .needsYou : .resting
-        case "working": state = quiet < 90 ? .working : (quiet < 900 ? .thinking : .resting)
+        // A turn that hasn't ended is still going, even when it's quiet (one long command, or waiting on its
+        // helpers): thinking, for up to three hours; only then is it treated as stopped.
+        case "working": state = quiet < 90 ? .working : (quiet < 3 * 3600 || report.helpers > 0 ? .thinking : .resting)
         default: state = quiet < 1800 ? .finished : .resting
         }
         return Agent(id: id, title: title, project: report.project, state: state, step: report.line,
@@ -986,7 +988,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The dance: every kind of bird, the rare one only once it's earned.
     @objc private func danceNow() {
-        stage.playDance(kinds: kindOrder.filter { allSpecies[$0]?.rare != true || phoenixUnlocked })
+        // Every bird dances; the secret Phoenix is always the DJ.
+        stage.dance.sound = soundsOn
+        stage.playDance(kinds: kindOrder.filter { allSpecies[$0]?.rare != true })
     }
     private var lastDance = Date.distantPast
 }

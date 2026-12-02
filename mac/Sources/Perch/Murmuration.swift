@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Carbon
 
 // Murmuration: Option+X calls your agents out (the ones in your FlockAgents list, sleeping ones too) and they swirl
@@ -242,16 +243,20 @@ final class Murmuration {
 
 
 // ---- The dance: the Flock Party ----
-// A show across the whole screen, on a half-second beat: the lights go down and a pixel disco ball lowers, sweeping
-// coloured beams; the birds burst out of the home into a spinning ring, snap into a star while fireworks pop, chase
-// each other in a figure eight while balloons float up, sweep across the top in a V, and gather into a heart as a
-// big firework, confetti and ribbons rain down. Then a bow, the lights come up, and everyone flies home. One bird
-// chirps on each beat, a different one each time, so the beat is a little tune.
+// Ten seconds of party. The lights go down, a pixel disco ball drops and a neon FLOCK PARTY sign flickers on; every
+// bird pops out of the home onto a light-up dance floor in a party hat; the secret Phoenix is the DJ, a size bigger,
+// behind its booth; speakers thump on each side. Everyone dances on the same beat, a new move every four beats (bob,
+// side-step, spin, jump), every other bird mirrored. Confetti on the last beats, a bow, lights up, and home.
+// The music is one track made in code (kick, claps, hats and a chirp tune), started with the show so it stays in time.
+
 final class Dance {
     private let panel: NSPanel
     private let view = PartyView()
     private var clock: Timer?
+    private var player: AVAudioPlayer?
     var isOn: Bool { clock != nil }
+    /// Play the party track (Settings › Sounds and fun).
+    var sound = true
     var onChirp: ((String) -> Void)?
 
     init() {
@@ -270,9 +275,14 @@ final class Dance {
         guard !isOn, let area = NSScreen.main?.frame else { return }
         panel.setFrame(area, display: false)
         view.frame = CGRect(origin: .zero, size: area.size)
-        view.start(kinds: kinds, door: CGPoint(x: doorOnScreen.x - area.minX, y: area.maxY - doorOnScreen.y))
-        view.onBeat = { [weak self] kind in self?.onChirp?(kind) }
+        view.start(kinds: kinds.filter { $0 != "phoenix" }, door: CGPoint(x: doorOnScreen.x - area.minX, y: area.maxY - doorOnScreen.y))
         panel.orderFrontRegardless()
+        if sound, let data = PartyTrack.data, let p = try? AVAudioPlayer(data: data) {
+            p.volume = 0.8
+            p.prepareToPlay()
+            p.play()
+            player = p
+        }
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             if self.view.step() { self.view.needsDisplay = true } else { self.stop() }
@@ -284,147 +294,154 @@ final class Dance {
     private func stop() {
         clock?.invalidate()
         clock = nil
+        player?.stop()
+        player = nil
         panel.orderOut(nil)
     }
 }
 
-private final class PartyView: NSView {
-    private struct Bird { let kind: String; let frames: [CGImage]; let i: Int; var x: CGFloat; var y: CGFloat; var px: CGFloat = 0; var size: CGFloat = 0; let phase: Double }
-    private struct Spark { var x, y, vx, vy, life: CGFloat; let c: NSColor }
-    private struct Balloon { let x0: CGFloat; var y: CGFloat; let c: NSColor; let sway: Double }
-    private struct Bit { var x, y, vx, vy: CGFloat; let c: NSColor; let s: Double }
-    private struct Ribbon { let x: CGFloat; var y: CGFloat; let c: NSColor; let ph: Double }
+/// The party's music: made once, in code. 120 beats a minute, sixteen beats of dance after one second of lights down.
+enum PartyTrack {
+    static let beat = 0.5, from = 1.0, beats = 16
+    static let data: Data? = make()
 
+    private static func make() -> Data? {
+        let rate = 22_050.0
+        let length = Int((from + Double(beats) * beat + 0.4) * rate)
+        var mix = [Double](repeating: 0, count: length)
+        func add(at t: Double, seconds: Double, _ sample: (Double) -> Double) {
+            let start = Int(t * rate), count = Int(seconds * rate)
+            for i in 0..<count where start + i < length { mix[start + i] += sample(Double(i) / rate) }
+        }
+        var seed: UInt32 = 7
+        func noise() -> Double { seed = seed &* 1_664_525 &+ 1_013_904_223; return Double(seed >> 8) / Double(1 << 24) * 2 - 1 }
+        let tune = [0, 4, 7, 4, 9, 7, 4, 2]
+        for b in 0..<beats {
+            let t = from + Double(b) * beat
+            // Kick on every beat: a falling thump.
+            var phase = 0.0
+            add(at: t, seconds: 0.2) { s in
+                let f = 45 + 95 * exp(-s * 25)
+                phase += 2 * .pi * f / rate
+                return sin(phase) * 0.9 * exp(-s * 18)
+            }
+            // A hat between the beats, a clap on two and four.
+            var last = 0.0
+            add(at: t + beat / 2, seconds: 0.05) { s in let n = noise(); let hp = n - last; last = n; return hp * 0.12 * exp(-s * 70) }
+            if b % 2 == 1 { add(at: t, seconds: 0.14) { s in noise() * 0.3 * exp(-s * 25) } }
+            // A chirp on the off-beat, walking a happy tune.
+            let f0 = 1_300 * pow(2, Double(tune[b % tune.count]) / 12)
+            var cp = 0.0
+            add(at: t + beat / 2, seconds: 0.13) { s in
+                let f = s < 0.05 ? f0 * (1 + s / 0.05 * 0.5) : f0 * (1.5 - min(1, (s - 0.05) / 0.06) * 0.5)
+                cp += 2 * .pi * f / rate
+                let env = s < 0.01 ? s / 0.01 : exp(-(s - 0.01) * 30)
+                return (abs(((cp / .pi).truncatingRemainder(dividingBy: 2)) - 1) * 2 - 1) * 0.25 * env
+            }
+        }
+        var data = Data()
+        func put32(_ v: UInt32) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 4)) }
+        func put16(_ v: UInt16) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 2)) }
+        data.append("RIFF".data(using: .ascii)!); put32(UInt32(36 + length * 2))
+        data.append("WAVE".data(using: .ascii)!)
+        data.append("fmt ".data(using: .ascii)!); put32(16); put16(1); put16(1); put32(UInt32(rate)); put32(UInt32(rate) * 2); put16(2); put16(16)
+        data.append("data".data(using: .ascii)!); put32(UInt32(length * 2))
+        for v in mix { put16(UInt16(bitPattern: Int16(max(-1, min(1, v * 0.6)) * 30_000))) }
+        return data
+    }
+}
+
+private final class PartyView: NSView {
+    private struct Bird { let kind: String; let frame: CGImage?; let i: Int; var x: CGFloat; var y: CGFloat; var size: CGFloat = 0 }
+    private struct Bit { var x, y, vy: CGFloat; let c: NSColor; let s: Double }
     private var birds: [Bird] = []
-    private var sparks: [Spark] = [], balloons: [Balloon] = [], confetti: [Bit] = [], ribbons: [Ribbon] = []
+    private var confetti: [Bit] = []
+    private var glints: [(a: Double, r: CGFloat, s: Double)] = []
+    private var dj: CGImage?
     private var start = Date()
     private var door = CGPoint.zero
-    private var lastBeat = -1
     private var t: Double = 0
-    var onBeat: ((String) -> Void)?
-
-    private let beat = 0.5
     private let colors: [NSColor] = ["#ff5d8f", "#ffd23f", "#3ec9c1", "#ff8a3d", "#9b6dff", "#5cd67a", "#4fa3ff"].map { hexColor($0) }
-    // The show's timeline, in seconds.
-    private let tRing = 2.6, tStar = 7.0, tEight = 10.5, tVee = 14.0, tHeart = 16.5, tBow = 19.5, tHome = 21.0, tEnd = 23.5, tOut = 1.2
+    private let ink = hexColor("#2a2433")
+    private var bow: Double { PartyTrack.from + Double(PartyTrack.beats) * PartyTrack.beat }
+    private var end: Double { bow + 1.6 }
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
+    private var W: CGFloat { bounds.width }
+    private var H: CGFloat { bounds.height }
 
     func start(kinds: [String], door: CGPoint) {
         self.door = door
-        birds = kinds.enumerated().map { i, kind in Bird(kind: kind, frames: Murmuration.frames(kind), i: i, x: door.x, y: door.y, phase: Double.random(in: 0...6.28)) }
-        sparks = []; balloons = []; confetti = []; ribbons = []
-        lastBeat = -1
+        birds = kinds.enumerated().map { i, kind in Bird(kind: kind, frame: Murmuration.frames(kind, mood: .done).first, i: i, x: door.x, y: door.y) }
+        dj = Murmuration.frames("phoenix", mood: .done).first
+        confetti = []
+        glints = (0..<40).map { _ in (Double.random(in: 0...6.28), CGFloat.random(in: 0...1), Double.random(in: 0.3...0.8)) }
         start = Date()
     }
 
-    private var W: CGFloat { bounds.width }
-    private var H: CGFloat { bounds.height }
-    private var cx: CGFloat { W / 2 }
-    private var cy: CGFloat { H * 0.54 }
-    private var R: CGFloat { min(W * 0.36, H * 0.34) }
-    private var N: CGFloat { CGFloat(max(1, birds.count)) }
-
-    // The shapes the flock makes: where bird i is at time u into that part.
-    private func ring(_ i: Int, _ u: Double) -> CGPoint {
-        let a = Double(i) / Double(N) * .pi * 2 + u * 0.9
-        return CGPoint(x: cx + CGFloat(cos(a)) * R, y: cy + CGFloat(sin(a)) * R * 0.8)
-    }
-    private func star(_ i: Int, _ u: Double) -> CGPoint {
-        let s = CGFloat(i) / N * 10, k = Int(s), f = s - CGFloat(k)
-        func corner(_ c: Int) -> CGPoint {
-            let a = -Double.pi / 2 + Double(c) * .pi / 5, r = c % 2 == 0 ? R * 1.05 : R * 0.45
-            return CGPoint(x: CGFloat(cos(a)) * r, y: CGFloat(sin(a)) * r)
-        }
-        let p1 = corner(k), p2 = corner(k + 1), pulse = 1 + 0.08 * CGFloat(abs(sin(u * .pi * 2)))
-        return CGPoint(x: cx + (p1.x + (p2.x - p1.x) * f) * pulse, y: cy + (p1.y + (p2.y - p1.y) * f) * pulse)
-    }
-    private func eight(_ i: Int, _ u: Double) -> CGPoint {
-        let v = u * 1.4 - Double(i) * 0.16, a = min(W * 0.42, H * 0.75), d = 1 + sin(v) * sin(v)
-        return CGPoint(x: cx + a * CGFloat(cos(v) / d), y: cy + a * CGFloat(sin(v) * cos(v) / d))
-    }
-    private func vee(_ i: Int, _ u: Double) -> CGPoint {
-        let lead = -200 + CGFloat((u * 260).truncatingRemainder(dividingBy: Double(W + 600)))
-        let row = CGFloat((i + 1) / 2), side: CGFloat = i % 2 == 1 ? -1 : 1
-        return CGPoint(x: lead - row * 46, y: H * 0.24 + side * row * 30 + CGFloat(sin(u * 3 + Double(i))) * 3)
-    }
-    private func heart(_ i: Int, _ u: Double) -> CGPoint {
-        let v = Double(i) / Double(N) * .pi * 2, s = min(W / 42, H / 50) * (1 + 0.05 * CGFloat(abs(sin(u * .pi * 2))))
-        let x = 16 * pow(sin(v), 3), y = 13 * cos(v) - 5 * cos(2 * v) - 2 * cos(3 * v) - cos(4 * v)
-        return CGPoint(x: cx + CGFloat(x) * s, y: H * 0.47 - 2.5 * s - CGFloat(y) * s)
+    /// The bird's place on the dance floor: two staggered rows along the bottom.
+    private func spot(_ i: Int) -> CGPoint {
+        let n = birds.count, front = i % 2 == 0, perRow = max(1, (n + 1) / 2), k = i / 2
+        let span = min(W * 0.8, CGFloat(perRow) * 70)
+        return CGPoint(x: W / 2 - span / 2 + (CGFloat(k) + (front ? 0.25 : 0.75)) * (span / CGFloat(perRow)), y: H - (front ? 70 : 125))
     }
 
-    private func target(_ b: Bird) -> CGPoint {
-        if t - tOut - Double(b.i) * 0.07 < 0 { return door }
-        if t < tStar { return ring(b.i, t - tRing) }
-        if t < tEight { return star(b.i, t - tStar) }
-        if t < tVee { return eight(b.i, t - tEight) }
-        if t < tHeart { return vee(b.i, t - tVee) }
-        if t < tHome { return heart(b.i, t - tHeart) }
-        return door
-    }
-
-    private func firework(_ x: CGFloat, _ y: CGFloat, big: Bool) {
-        let c = colors.randomElement()!, n = big ? 70 : 34
-        for k in 0..<n {
-            let a = Double.random(in: 0...(2 * .pi)), v = CGFloat(big ? 3 : 2) + CGFloat.random(in: 0...(big ? 4 : 2.6))
-            sparks.append(Spark(x: x, y: y, vx: CGFloat(cos(a)) * v, vy: CGFloat(sin(a)) * v, life: 1, c: big && k % 3 == 0 ? colors[k % colors.count] : c))
-        }
-    }
-
-    /// Moves everything one frame. False when the show is over.
     func step() -> Bool {
         t = Date().timeIntervalSince(start)
-        if t > tEnd { return false }
-        // On each beat: a chirp (a different bird each time), and the part's own surprise.
-        if t > tRing && t < tBow {
-            let b = Int((t - tRing) / beat)
-            if b != lastBeat {
-                lastBeat = b
-                if !birds.isEmpty { onBeat?(birds[b % birds.count].kind) }
-                if t > tStar && t < tEight { firework(80 + CGFloat.random(in: 0...max(1, W - 160)), 60 + CGFloat.random(in: 0...(H * 0.45)), big: false) }
-                if t > tEight && t < tVee && b % 2 == 0 { balloons.append(Balloon(x0: 40 + CGFloat.random(in: 0...max(1, W - 80)), y: H + 30, c: colors.randomElement()!, sway: Double.random(in: 0...6))) }
-                if t >= tHeart + 0.6 && confetti.isEmpty {
-                    firework(cx, cy - 40, big: true)
-                    for k in 0..<120 { confetti.append(Bit(x: CGFloat.random(in: 0...W), y: -CGFloat.random(in: 0...(H * 0.5)), vx: CGFloat.random(in: -0.75...0.75), vy: 1.5 + CGFloat.random(in: 0...2.5), c: colors[k % colors.count], s: Double.random(in: 0...6))) }
-                    for k in 0..<9 { ribbons.append(Ribbon(x: (CGFloat(k) + 0.5) * W / 9, y: -40 - CGFloat.random(in: 0...200), c: colors[k % colors.count], ph: Double.random(in: 0...6))) }
-                }
+        if t > end { return false }
+        let from = PartyTrack.from, beat = PartyTrack.beat
+        for k in birds.indices {
+            var b = birds[k]
+            let s = spot(b.i)
+            if t < from {
+                let p = CGFloat(max(0, min(1, (t - Double(b.i) * 0.03) / 0.8))), e = p * p * (3 - 2 * p)
+                b.x = door.x + (s.x - door.x) * e
+                b.y = door.y + (s.y - door.y) * e - sin(e * .pi) * 90
+                b.size = min(1, p * 3)
+            } else if t < bow {
+                b.x = s.x; b.y = s.y; b.size = 1
+            } else {
+                let p = CGFloat(max(0, min(1, (t - bow - 0.4 - Double(b.i) * 0.02) / 1.0))), e = p * p * (3 - 2 * p)
+                b.x = s.x + (door.x - s.x) * e
+                b.y = s.y + (door.y - s.y) * e - sin(e * .pi) * 90
+                b.size = 1 - max(0, e - 0.7) / 0.3
             }
+            birds[k] = b
         }
-        for i in birds.indices {
-            var b = birds[i]
-            let p = target(b)
-            if t >= tOut + Double(b.i) * 0.07 && t < tHome { b.size = min(1, b.size + 0.08) }
-            if t >= tHome && hypot(b.x - door.x, b.y - door.y) < 40 { b.size = max(0, b.size - 0.08) }
-            b.px = b.x
-            let ease: CGFloat = t < tRing ? 0.07 : 0.1
-            b.x += (p.x - b.x) * ease
-            b.y += (p.y - b.y) * ease
-            if t > tBow && t < tHome { b.y += CGFloat(sin(min(1, (t - tBow) / 1.2) * .pi)) * 10 }
-            birds[i] = b
+        // Confetti on the last beats.
+        if t >= from + Double(PartyTrack.beats - 2) * beat && confetti.isEmpty {
+            confetti = (0..<140).map { k in Bit(x: CGFloat.random(in: 0...W), y: -CGFloat.random(in: 0...(H * 0.4)), vy: CGFloat.random(in: 2...5), c: colors[k % colors.count], s: Double.random(in: 0...6)) }
         }
-        for k in sparks.indices { sparks[k].vy += 0.06; sparks[k].vx *= 0.985; sparks[k].x += sparks[k].vx; sparks[k].y += sparks[k].vy; sparks[k].life -= 0.016 }
-        sparks.removeAll { $0.life <= 0 }
-        for k in balloons.indices { balloons[k].y -= 1.6 }
-        balloons.removeAll { $0.y < -60 }
-        for k in confetti.indices { confetti[k].y += confetti[k].vy; confetti[k].x += confetti[k].vx + CGFloat(sin(t * 3 + confetti[k].s)) * 0.6 }
-        for k in ribbons.indices { ribbons[k].y += 2.2 }
+        for k in confetti.indices { confetti[k].y += confetti[k].vy }
         return true
+    }
+
+    private func image(_ ctx: CGContext, _ img: CGImage?, footX: CGFloat, footY: CGFloat, w: CGFloat, h: CGFloat, face: CGFloat = 1, squash: CGFloat = 1) {
+        guard let img = img else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: footX, y: footY)
+        ctx.scaleBy(x: face, y: -squash)
+        ctx.interpolationQuality = .none
+        ctx.draw(img, in: CGRect(x: -w / 2, y: 0, width: w, height: h))
+        ctx.restoreGState()
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
         ctx.setShouldAntialias(false)
-        // Lights down, and up again at the end.
-        let dark = min(1, t / 0.8) * (t > tHome ? max(0, 1 - (t - tHome) / 1.2) : 1)
-        ctx.setFillColor(NSColor(calibratedRed: 0.04, green: 0.03, blue: 0.09, alpha: CGFloat(0.45 * dark)).cgColor)
+        let from = PartyTrack.from, beat = PartyTrack.beat
+        let lights = CGFloat(min(1, t / 0.6) * (t > bow ? max(0, 1 - (t - bow) / 1.2) : 1))
+        let dancing = t >= from && t < bow
+        let danceBeat = dancing ? Int((t - from) / beat) : -1
+        let pulse = dancing ? CGFloat(1 - ((t - from) / beat).truncatingRemainder(dividingBy: 1)) : 0
+        // Lights down.
+        ctx.setFillColor(NSColor(calibratedRed: 0.04, green: 0.03, blue: 0.09, alpha: 0.5 * lights).cgColor)
         ctx.fill(bounds)
-        // The disco ball, on its string, its tiles catching the light.
-        let drop = CGFloat(min(1, t / 1.2) * (t > tHome ? max(0, 1 - (t - tHome) / 1.5) : 1))
-        let bx = cx, by = -40 + drop * (H * 0.1 + 40), r: CGFloat = 22
-        ctx.setFillColor(hexColor("#c9ccd6").cgColor)
+        // The disco ball.
+        let bx = W / 2, by = -40 + lights * (H * 0.12 + 40), r: CGFloat = 24
+        ctx.setFillColor(hexColor("#c9ccd6").withAlphaComponent(lights).cgColor)
         ctx.fill(CGRect(x: bx - 1, y: 0, width: 2, height: max(0, by - r)))
         var yy = -r
         while yy <= r {
@@ -432,62 +449,120 @@ private final class PartyView: NSView {
             while xx <= r {
                 if xx * xx + yy * yy <= r * r {
                     let lit = sin(Double(xx) * 0.4 + t * 6 + Double(yy) * 0.2) > 0.6
-                    ctx.setFillColor((lit ? NSColor.white : (Int((xx + yy) / 6) % 2 != 0 ? hexColor("#9aa2b4") : hexColor("#c8d0dc"))).cgColor)
+                    ctx.setFillColor((lit ? NSColor.white : (Int((xx + yy) / 6) % 2 != 0 ? hexColor("#9aa2b4") : hexColor("#c8d0dc"))).withAlphaComponent(lights).cgColor)
                     ctx.fill(CGRect(x: bx + xx - 3, y: by + yy - 3, width: 5, height: 5))
                 }
                 xx += 6
             }
             yy += 6
         }
-        // Coloured beams, sweeping.
-        if t > tRing && t < tHome {
-            ctx.saveGState()
-            ctx.setBlendMode(.plusLighter)
-            ctx.setAlpha(CGFloat(min(1, (t - tRing) / 0.6)) * 0.14)
-            let len = max(W, H) * 1.5
-            for k in 0..<5 {
-                let a = t * 0.8 + Double(k) * (.pi * 2 / 5)
-                ctx.setFillColor(colors[k].cgColor)
-                ctx.move(to: CGPoint(x: bx, y: by))
-                ctx.addLine(to: CGPoint(x: bx + CGFloat(cos(a - 0.09)) * len, y: by + CGFloat(sin(a - 0.09)) * len))
-                ctx.addLine(to: CGPoint(x: bx + CGFloat(cos(a + 0.09)) * len, y: by + CGFloat(sin(a + 0.09)) * len))
-                ctx.closePath()
-                ctx.fillPath()
+        // Its beams.
+        ctx.saveGState()
+        ctx.setBlendMode(.plusLighter)
+        ctx.setAlpha(0.15 * lights)
+        let len = max(W, H) * 1.4
+        for k in 0..<6 {
+            let a = t * 0.9 + Double(k) * .pi / 3
+            ctx.setFillColor(colors[k].cgColor)
+            ctx.move(to: CGPoint(x: bx, y: by))
+            ctx.addLine(to: CGPoint(x: bx + CGFloat(cos(a - 0.08)) * len, y: by + CGFloat(sin(a - 0.08)) * len))
+            ctx.addLine(to: CGPoint(x: bx + CGFloat(cos(a + 0.08)) * len, y: by + CGFloat(sin(a + 0.08)) * len))
+            ctx.closePath(); ctx.fillPath()
+        }
+        ctx.restoreGState()
+        // Reflections of the ball, gliding over everything.
+        ctx.setFillColor(NSColor.white.withAlphaComponent(0.7 * lights).cgColor)
+        for g in glints {
+            let a = g.a + t * g.s
+            ctx.fill(CGRect(x: W / 2 + CGFloat(cos(a)) * W * 0.48 * g.r, y: H * 0.5 + CGFloat(sin(a * 1.3)) * H * 0.45 * g.r, width: 3, height: 3))
+        }
+        // The light-up dance floor.
+        let fy = H - 150, fh: CGFloat = 120, tile: CGFloat = 36, fx0 = W * 0.1, fx1 = W * 0.9
+        ctx.setFillColor(ink.withAlphaComponent(lights).cgColor)
+        ctx.fill(CGRect(x: fx0 - 4, y: fy - 4, width: fx1 - fx0 + 8, height: fh + 8))
+        var c = 0, x = fx0
+        while x < fx1 {
+            var rr = 0, y = fy
+            while y < fy + fh {
+                let on = (c + rr + max(0, danceBeat)) % 3 == 0
+                let color = on ? colors[(c * 3 + rr + max(0, danceBeat)) % colors.count] : hexColor("#1c1730")
+                ctx.setFillColor(color.withAlphaComponent((on ? 0.6 + 0.4 * pulse : 0.9) * lights).cgColor)
+                ctx.fill(CGRect(x: x + 1, y: y + 1, width: tile - 2, height: tile / 2 - 2))
+                y += tile / 2; rr += 1
             }
-            ctx.restoreGState()
+            x += tile; c += 1
         }
-        // Balloons, behind the birds.
-        let ink = hexColor("#2a2433"), rows: [CGFloat] = [6, 10, 12, 14, 14, 14, 14, 12, 10, 8, 4]
-        for s in balloons {
-            let x = s.x0 + CGFloat(sin(t * 2 + s.sway)) * 8
-            ctx.setFillColor(hexColor("#d9d4cc").cgColor); ctx.fill(CGRect(x: x - 0.5, y: s.y + 20, width: 1, height: 30))
-            for (k, w) in rows.enumerated() { ctx.setFillColor(ink.cgColor); ctx.fill(CGRect(x: x - w - 2, y: s.y - 22 + CGFloat(k) * 4, width: (w + 2) * 2, height: 4)) }
-            for (k, w) in rows.enumerated() { ctx.setFillColor(s.c.cgColor); ctx.fill(CGRect(x: x - w, y: s.y - 20 + CGFloat(k) * 4, width: w * 2, height: k == rows.count - 1 ? 2 : 4)) }
-            ctx.setFillColor(NSColor.white.withAlphaComponent(0.6).cgColor); ctx.fill(CGRect(x: x - 8, y: s.y - 14, width: 4, height: 8))
-        }
-        // The birds: wings going, facing the way they fly.
-        for b in birds where b.size > 0.01 && !b.frames.isEmpty {
-            let w = 40 * 1.3 * b.size, h = 55 * 1.3 * b.size
-            let flap = 1 - 0.14 * CGFloat(abs(sin(t * 14 + b.phase)))
-            ctx.saveGState()
-            ctx.translateBy(x: b.x, y: b.y)
-            ctx.scaleBy(x: b.x - b.px < -0.2 ? -1 : 1, y: -flap)
-            ctx.interpolationQuality = .none
-            ctx.draw(b.frames[Int(t * 8 + Double(b.i)) % b.frames.count], in: CGRect(x: -w / 2, y: 0, width: w, height: h))
-            ctx.restoreGState()
-        }
-        // Fireworks, confetti and ribbons in front.
-        for s in sparks { ctx.setFillColor(s.c.withAlphaComponent(max(0, s.life)).cgColor); ctx.fill(CGRect(x: s.x - 2, y: s.y - 2, width: 4, height: 4)) }
-        for c in confetti { ctx.setFillColor(c.c.cgColor); ctx.fill(CGRect(x: c.x, y: c.y, width: 5, height: 4)) }
+        // Speakers on both sides, thumping on the beat.
         ctx.setShouldAntialias(true)
-        ctx.setLineWidth(4)
-        for rb in ribbons {
-            ctx.setStrokeColor(rb.c.cgColor)
-            for k in 0..<14 {
-                let p = CGPoint(x: rb.x + CGFloat(sin(t * 5 + Double(k) * 0.6 + rb.ph)) * 10, y: rb.y - CGFloat(k) * 8)
-                if k == 0 { ctx.move(to: p) } else { ctx.addLine(to: p) }
+        for side: CGFloat in [-1, 1] {
+            let sx = W / 2 + side * min(W * 0.42, 560), sy = H - 40, bump = 1 + 0.08 * pulse
+            ctx.setFillColor(ink.withAlphaComponent(lights).cgColor); ctx.fill(CGRect(x: sx - 30, y: sy - 110, width: 60, height: 110))
+            ctx.setFillColor(hexColor("#3d3352").withAlphaComponent(lights).cgColor); ctx.fill(CGRect(x: sx - 26, y: sy - 106, width: 52, height: 102))
+            for (cy, cr) in [(sy - 76, CGFloat(18)), (sy - 30, CGFloat(12))] {
+                ctx.setFillColor(hexColor("#15111f").withAlphaComponent(lights).cgColor); ctx.fillEllipse(in: CGRect(x: sx - cr * bump, y: cy - cr * bump, width: cr * 2 * bump, height: cr * 2 * bump))
+                ctx.setFillColor(hexColor("#6c7586").withAlphaComponent(lights).cgColor); ctx.fillEllipse(in: CGRect(x: sx - cr * 0.4 * bump, y: cy - cr * 0.4 * bump, width: cr * 0.8 * bump, height: cr * 0.8 * bump))
             }
-            ctx.strokePath()
+        }
+        // The DJ: the secret Phoenix, a size bigger, behind its booth.
+        let djX = W / 2, djY = H - 245
+        if lights > 0.05 {
+            ctx.setAlpha(lights)
+            let hop = dancing ? CGFloat(abs(sin(t * .pi * 4))) * 7 : 0
+            image(ctx, dj, footX: djX, footY: djY + 4 - hop, w: 80, h: 110)
+            ctx.setFillColor(ink.cgColor); ctx.fill(CGRect(x: djX - 70, y: djY - 14, width: 140, height: 44))
+            ctx.setFillColor(hexColor("#5b3fa0").cgColor); ctx.fill(CGRect(x: djX - 66, y: djY - 10, width: 132, height: 36))
+            ctx.setFillColor(hexColor("#15111f").cgColor); ctx.fillEllipse(in: CGRect(x: djX - 48, y: djY - 12, width: 28, height: 28))
+            ctx.setStrokeColor(hexColor("#ffd23f").cgColor); ctx.setLineWidth(2)
+            ctx.addArc(center: CGPoint(x: djX - 34, y: djY + 2), radius: 8, startAngle: CGFloat(t * 12), endAngle: CGFloat(t * 12 + 1.2), clockwise: false); ctx.strokePath()
+            for k in 0..<5 { ctx.setFillColor(colors[(k + max(0, danceBeat)) % colors.count].cgColor); ctx.fill(CGRect(x: djX - 6 + CGFloat(k) * 12, y: djY - 2, width: 8, height: 8)) }
+            ctx.setAlpha(1)
+        }
+        // The neon sign, flickering on.
+        if t > 0.7 && lights > 0.05 {
+            let flick: CGFloat = t < 1.3 ? (Int(t * 20) % 3 != 0 ? 1 : 0.2) : 1
+            let words = NSAttributedString(string: "FLOCK PARTY", attributes: [.font: NSFont.systemFont(ofSize: 34, weight: .heavy), .foregroundColor: hexColor("#ffd6e4").withAlphaComponent(lights * flick)])
+            ctx.saveGState()
+            ctx.setShadow(offset: .zero, blur: 18, color: hexColor("#ff5d8f").withAlphaComponent(lights * flick).cgColor)
+            let size = words.size()
+            words.draw(at: CGPoint(x: W / 2 - size.width / 2, y: H * 0.12 + 46))
+            ctx.restoreGState()
+        }
+        // The dancers, in party hats.
+        ctx.setShouldAntialias(false)
+        for b in birds where b.size > 0.02 {
+            let s = spot(b.i)
+            var footX = b.x, footY = b.y, face: CGFloat = 1, squash: CGFloat = 1
+            if dancing {
+                let bt = (t - from) / beat, n = Int(bt), f = bt - Double(n), move = (n / 4) % 4
+                let mirror: CGFloat = b.i % 2 == 1 ? -1 : 1, on = CGFloat(sin(f * .pi))
+                var hop: CGFloat = 0
+                switch move {
+                case 0: hop = on * 10; squash = f < 0.15 ? 0.88 : 1; face = mirror
+                case 1: footX = s.x + (n % 2 == 1 ? 14 : -14) * mirror; face = (n % 2 == 1 ? 1 : -1) * mirror; hop = on * 4
+                case 2: face = Int(f * 4) % 2 == 1 ? -1 : 1; hop = on * 12
+                default: hop = n % 2 == 0 ? on * 40 : on * 8; squash = f < 0.12 ? 0.85 : 1; face = mirror
+                }
+                footY = s.y - hop
+            } else if t >= bow && t - bow < 0.4 {
+                squash = 1 - 0.15 * CGFloat(sin((t - bow) / 0.4 * .pi))
+            } else if t >= bow {
+                face = door.x < s.x ? -1 : 1
+            }
+            let w = 40 * 1.3 * b.size, h = 55 * 1.3 * b.size
+            image(ctx, b.frame, footX: footX, footY: footY, w: w, h: h, face: face, squash: squash)
+            if t < bow + 0.4 {
+                // A party hat: a striped cone with a pom-pom.
+                let hc = colors[b.i % colors.count], top = footY - h * squash + 8 * b.size
+                for k in 0..<5 {
+                    ctx.setFillColor((k % 2 == 1 ? NSColor.white : hc).cgColor)
+                    ctx.fill(CGRect(x: footX - CGFloat(5 - k) * 1.6, y: top - CGFloat(k) * 3, width: CGFloat(5 - k) * 3.2, height: 3))
+                }
+                ctx.setFillColor(hexColor("#ffd23f").cgColor); ctx.fill(CGRect(x: footX - 2, y: top - 18, width: 4, height: 4))
+            }
+        }
+        for bit in confetti {
+            ctx.setFillColor(bit.c.cgColor)
+            ctx.fill(CGRect(x: bit.x + CGFloat(sin(t * 3 + bit.s)) * 6, y: bit.y, width: 5, height: 4))
         }
     }
 }

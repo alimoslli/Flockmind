@@ -58,6 +58,12 @@ final class ReportReader {
         keyFile = folder.appendingPathComponent("key")
         // Copies set up before relays were your own used the first relay: keep it for them.
         if defaults.string(forKey: "server") == nil && !key.isEmpty { defaults.set("https://perch-ali-b745.vercel.app", forKey: "server") }
+        // The owner once made a second, empty relay by following the setup meant for others: go back to his own.
+        if let s = defaults.string(forKey: "server"), s.contains("perch-relay") { defaults.set("https://perch-ali-b745.vercel.app", forKey: "server") }
+        // A key box that got the key's fingerprint pasted into it: put back the key it replaced, when there is one.
+        if key.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil, let before = defaults.string(forKey: "previousKey"), !before.isEmpty {
+            try? before.write(to: keyFile, atomically: true, encoding: .utf8)
+        }
         // The last chat list is kept on this Mac too, so a restart of Perch or of the Perch service never loses it.
         if let data = defaults.data(forKey: "roster"), let kept = try? JSONDecoder().decode([RosterChat].self, from: data) {
             roster = kept
@@ -92,6 +98,13 @@ final class ReportReader {
 
     func saveKey(_ key: String) {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Never save a fingerprint as the key (it's what the relay keeps, not what it accepts).
+        if clean.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil {
+            status = "That's the key's fingerprint, not the key. Your key wasn't changed."
+            return
+        }
+        // Keep the one it replaces, so a wrong paste can be undone.
+        if !self.key.isEmpty { defaults.set(self.key, forKey: "previousKey") }
         try? clean.write(to: keyFile, atomically: true, encoding: .utf8)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyFile.path)
         status = clean.isEmpty ? "Cloud chats aren't set up." : "Checking your key."
@@ -104,6 +117,12 @@ final class ReportReader {
 
     func fetch(_ done: @escaping ([Report]?) -> Void) {
         let key = self.key
+        if key.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil {
+            status = "The key box has the key's fingerprint, not the key itself. Paste your FlockAgents key there."
+            isLive = false
+            done(nil)
+            return
+        }
         guard !key.isEmpty, !server.isEmpty, let url = URL(string: server + "/api/flock") else {
             status = key.isEmpty ? "Cloud chats aren't set up." : "Add your relay's address."
             isLive = false
@@ -117,7 +136,7 @@ final class ReportReader {
             var status = "Can't reach FlockAgents right now."
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             if code == 401 {
-                status = "That FlockAgents key isn't right."
+                status = "This relay doesn't accept your key. Check the address and the key in Cloud chats."
             } else if code == 200, let data = data,
                       let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                       let rows = top["agents"] as? [[String: Any]] {
