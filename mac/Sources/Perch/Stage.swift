@@ -459,6 +459,11 @@ final class Stage {
 
     private var you: StageBird?
     private var needy: [StageBird] = []
+    // ---- Murmuration (Option+X): your agents out, following the pointer ----
+    let murmur = Murmuration()
+    /// Every agent in your list, with its bird (set by the app).
+    var flockAgents: () -> [(id: String, kind: String)] = { [] }
+    private var murmurHidden: [String] = []
     private var asking = Set<String>()
     private var basePerched: [StageBird] = []
 
@@ -481,7 +486,41 @@ final class Stage {
             let wanted: Side = point.x < screen.visibleFrame.midX ? .left : .right
             if wanted != self.side { self.side = wanted; self.onSide?(wanted) }
         }
+        murmur.onHome = { [weak self] in
+            guard let self = self else { return }
+            // Everyone landed: the perch and any bird that was with you show again.
+            self.home.away.subtract(self.murmurHidden)
+            for id in self.murmurHidden { self.flyers[id]?.panel.alphaValue = 1 }
+            self.murmurHidden = []
+            self.home.needsDisplay = true
+        }
         apply()
+    }
+
+    /// Option+X: calls your agents out, or sends them home.
+    func toggleMurmuration() {
+        if murmur.isOut { murmur.recall(); return }
+        guard !hidden else { return }
+        let door = homeDoorOnScreen()
+        var agents: [(id: String, kind: String, at: CGPoint, home: CGPoint, perched: Bool)] = []
+        for agent in flockAgents() {
+            // A bird that needs you stays where it is: that's more important than play.
+            if needy.contains(where: { $0.id == agent.id }) { continue }
+            if let f = flyers[agent.id] {
+                let at = CGPoint(x: f.at.x, y: f.at.y)
+                agents.append((agent.id, agent.kind, at, at, true))
+            } else if let feet = home.birdFeet(agent.id) {
+                let at = onScreen(feet)
+                agents.append((agent.id, agent.kind, at, at, true))
+            } else {
+                agents.append((agent.id, agent.kind, door, door, false))
+            }
+        }
+        guard !agents.isEmpty else { return }
+        murmurHidden = agents.map { $0.id }
+        for id in murmurHidden { home.away.insert(id); flyers[id]?.panel.alphaValue = 0 }
+        home.needsDisplay = true
+        murmur.start(agents)
     }
 
     /// Lays the home out on its edge of the main screen.

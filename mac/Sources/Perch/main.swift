@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 
 // Perch for Mac. Your AI agents as birds, living on the edge of your screen.
 // Read only: it looks, and never sends anything to an agent.
@@ -32,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let watcher = FrontWatcher()
     private let reports = ReportReader()
     private let updater = Updater()
+    private var murmurKey: GlobalHotKey?
     private let watchQueue = DispatchQueue(label: "perch.watch", qos: .utility)
     private let defaults = UserDefaults.standard
     private let stamps = ISO8601DateFormatter()
@@ -108,6 +110,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stage.onEdgeMoved = { [weak self] y in self?.defaults.set(Double(y), forKey: "homeY") }
         stage.side = Side(rawValue: defaults.string(forKey: "side") ?? "") ?? .right
         stage.onSide = { [weak self] side in self?.defaults.set(side.rawValue, forKey: "side") }
+        // Murmuration: Option+X anywhere. Its flock is the agents in your list (what the FlockAgents window shows).
+        stage.flockAgents = { [weak self] in
+            guard let self = self else { return [] }
+            let now = Date()
+            return self.live.filter { $0.state != .resting || now.timeIntervalSince($0.lastActive) < 7 * 86_400 }.map { (id: $0.id, kind: self.kind(of: $0.id)) }
+        }
+        murmurKey = GlobalHotKey(keyCode: UInt32(kVK_ANSI_X), modifiers: UInt32(optionKey)) { [weak self] in self?.stage.toggleMurmuration() }
         stage.nestItems = { [weak self] in
             guard let self = self else { return [] }
             return self.doneLog.reversed().map { (kind: $0.kind, text: $0.text, chat: $0.name, at: $0.at) }
@@ -845,6 +854,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shown = NSMenuItem(title: stage.hidden ? "Show the flock" : "Hide the flock", action: #selector(toggleShown), keyEquivalent: "")
         shown.target = self
         menu.addItem(shown)
+        let murmur = NSMenuItem(title: stage.murmur.isOut ? "Bring the flock home (⌥X)" : "Murmuration (⌥X)", action: #selector(murmuration), keyEquivalent: "")
+        murmur.target = self
+        menu.addItem(murmur)
         menu.addItem(.separator())
         let update = NSMenuItem(title: "Check for updates", action: #selector(checkNow), keyEquivalent: "")
         update.target = self
@@ -902,6 +914,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
+
+    @objc private func murmuration() { stage.toggleMurmuration() }
 }
 
 // Run by Codex or Cursor on each step ("Perch --report codex"): write one report and exit, with no window.
