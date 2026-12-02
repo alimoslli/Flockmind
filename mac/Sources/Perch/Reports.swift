@@ -110,10 +110,10 @@ final class ReportReader {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
             var reports: [Report]? = nil
-            var status = "Can't reach Perch right now."
+            var status = "Can't reach FlockAgents right now."
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             if code == 401 {
-                status = "That Perch key isn't right."
+                status = "That FlockAgents key isn't right."
             } else if code == 200, let data = data,
                       let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                       let rows = top["agents"] as? [[String: Any]] {

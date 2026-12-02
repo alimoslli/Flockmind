@@ -1,4 +1,4 @@
-<title>Perch</title>
+<title>FlockAgents</title>
 <style>
 /* Layout: one calm list of your chats, grouped by what needs you; details one click deeper; settings beside it. */
 :root {
@@ -353,7 +353,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   // ---- Notes at the top: only when something needs fixing ----
   function drawNotes() {
     const st = S.settings, out = [];
-    if (st.follow && !st.access && !S.welcome) out.push(`<div class="note warn"><p><b>Perch can't see which chat you're in.</b> ${esc(st.accessWhy || '')}</p><button type="button" class="btn" data-act="fixAccess">Fix it</button></div>`);
+    if (st.follow && !st.access && !S.welcome) out.push(`<div class="note warn"><p><b>FlockAgents can't see which chat you're in.</b> ${esc(st.accessWhy || '')}</p><button type="button" class="btn" data-act="fixAccess">Fix it</button></div>`);
     $('#notes').innerHTML = out.join('');
   }
 
@@ -388,13 +388,13 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     if (step === 0) body = `<div><h1>Meet your flock</h1><p class="lead">Every AI chat you have gets its own bird. They live in a little home on the edge of your screen.</p></div>
       <ul class="facts">
         <li>${svg('cardinal', 'working')}<div><b>Working birds sit on the perch</b>Each one says what its chat is doing, in a few words.</div></li>
-        <li>${svg('duck', 'needs')}<div><b>A bird flies to you when a chat needs you</b>Tap it and Perch takes you straight to that chat.</div></li>
+        <li>${svg('duck', 'needs')}<div><b>A bird flies to you when a chat needs you</b>Tap it and FlockAgents takes you straight to that chat.</div></li>
         <li>${svg('chicken', 'done')}<div><b>Finished tasks are eggs</b>They fly into the home. Hatch your 100th for the rarest bird.</div></li>
       </ul>
       <div><b>Pick a home</b><div class="homes" style="margin-top:8px">${S.settings.homes.map(h => `<button type="button" data-home="${h.key}" aria-pressed="${S.settings.home === h.key}" title="${esc(h.note)}"><canvas data-pic="${h.key}"></canvas>${esc(h.name.split(' ')[0])}</button>`).join('')}</div></div>`;
-    if (step === 1) body = `<div><h1>Connect your AI</h1><p class="lead">Perch only reads what each app says it is doing: never your messages, code or files.</p></div>${conns()}
+    if (step === 1) body = `<div><h1>Connect your AI</h1><p class="lead">FlockAgents only reads what each app says it is doing: never your messages, code or files.</p></div>${conns()}
       <details><summary class="linkish">Use Claude Code in the cloud too?</summary>${cloudBox()}</details>`;
-    if (step === 2) body = `<div><h1>Know which chat you're in</h1><p class="lead">So the bird of the chat you have open can sit with you, Perch needs your Mac's Accessibility permission. It only reads the open chat's address. Optional.</p></div>
+    if (step === 2) body = `<div><h1>Know which chat you're in</h1><p class="lead">So the bird of the chat you have open can sit with you, FlockAgents needs your Mac's Accessibility permission. It only reads the open chat's address. Optional.</p></div>
       <div class="conn"><div><b>${S.settings.access ? 'Allowed' : 'Not allowed yet'}</b><span>${esc(S.settings.accessWhy || 'You can change this later in Settings.')}</span></div>${S.settings.access ? '<span class="pill ok"><i></i>Done</span>' : '<button type="button" class="btn primary" data-act="fixAccess">Allow</button>'}</div>`;
     const next = step < 2 ? `<button type="button" class="btn primary" data-wstep="${step + 1}">Next</button>` : `<button type="button" class="btn primary" data-act="welcomeDone">Start</button>`;
     box.innerHTML = `${dots}${body}<div class="wnav">${step > 0 ? `<button type="button" class="linkish" data-wstep="${step - 1}">Back</button>` : '<span></span>'}${next}</div>`;
@@ -406,12 +406,12 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   function drawSettings() {
     const st = S.settings;
     $('#settings').innerHTML = `
-      <div class="set"><div><b>Your AI</b><span class="hint">The apps that tell Perch what they're doing.</span></div>${conns()}</div>
+      <div class="set"><div><b>Your AI</b><span class="hint">The apps that tell FlockAgents what they're doing.</span></div>${conns()}</div>
       <div class="set">${st.liveOk
         ? `<div class="head"><div><b>Cloud chats</b><span class="hint">Your Claude chats on claude.ai are connected. Nothing to do here.</span></div><span class="pill ok"><i></i>Connected</span></div>
            <details><summary class="linkish">Set up cloud chats on a different relay</summary>${cloudBox()}<div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="Key saved. Paste a new one to change it"><button type="button" class="btn" data-act="saveKey">Save</button></div></details>`
         : `<details><summary><b>Cloud chats</b> <span class="pill"><i></i>Optional</span></summary>${cloudBox()}
-           <div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="${st.hasKey ? 'Key saved. Paste a new one to change it' : 'Your Perch key (Perch makes one for you)'}"><button type="button" class="btn" data-act="saveKey">Save</button><button type="button" class="btn" data-act="pasteKey">Paste</button></div></details>`}</div>
+           <div class="keyrow" style="margin-top:6px"><input id="keyBox" type="password" autocomplete="off" placeholder="${st.hasKey ? 'Key saved. Paste a new one to change it' : 'Your FlockAgents key (FlockAgents makes one for you)'}"><button type="button" class="btn" data-act="saveKey">Save</button><button type="button" class="btn" data-act="pasteKey">Paste</button></div></details>`}</div>
       <div class="set"><div class="head"><div><b>Show the welcome again</b><span class="hint">The three steps from the first time.</span></div><button type="button" class="btn" data-act="welcomeAgain">Show</button></div></div>
       <div class="set"><div><b>Where the bird lives</b><span class="hint">The bird of the chat you're in. Stays home keeps every bird on the perch unless one needs you. Drag the house to the other side of the screen to move the home there.</span></div><div class="seg">${MODES.map(([k, n]) => `<button type="button" data-mode="${k}" aria-pressed="${st.mode === k}">${n}</button>`).join('')}</div></div>
       <div class="set"><div><b>Home</b><span class="hint">Where the flock lives on your screen.</span></div><div class="homes">${st.homes.map(h => `<button type="button" data-home="${h.key}" aria-pressed="${st.home === h.key}" title="${esc(h.note)}"><canvas data-pic="${h.key}"></canvas>${esc(h.name.split(' ')[0])}</button>`).join('')}</div></div>

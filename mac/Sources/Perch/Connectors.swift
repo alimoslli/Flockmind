@@ -75,7 +75,7 @@ enum Connectors {
                 }
                 root["hooks"] = hooks
             }
-            return ok ? "Connected. Codex wants you to trust a new hook once. If the Codex app doesn't ask you, open Terminal, run: npx @openai/codex  then type /hooks and trust the Perch lines. The app and Terminal share that choice." : "Perch couldn't change ~/.codex/hooks.json. Is it valid JSON?"
+            return ok ? "Connected. Codex wants you to trust a new hook once. If the Codex app doesn't ask you, open Terminal, run: npx @openai/codex  then type /hooks and trust the lines that run Perch.app. The app and Terminal share that choice." : "FlockAgents couldn't change ~/.codex/hooks.json. Is it valid JSON?"
         case "cursor":
             // Only hooks that can't change what the agent does. Never the "before" ones, which can block or approve.
             let events = ["beforeSubmitPrompt", "postToolUse", "afterShellExecution", "afterFileEdit", "afterMCPExecution", "subagentStop", "stop"]
@@ -89,7 +89,7 @@ enum Connectors {
                 }
                 root["hooks"] = hooks
             }
-            return ok ? "Connected. Start a new chat in Cursor and its bird appears." : "Perch couldn't change ~/.cursor/hooks.json. Is it valid JSON?"
+            return ok ? "Connected. Start a new chat in Cursor and its bird appears." : "FlockAgents couldn't change ~/.cursor/hooks.json. Is it valid JSON?"
         default:
             return nil
         }

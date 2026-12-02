@@ -1,4 +1,4 @@
-# Perch
+# FlockAgents
 
 **Your AI agents, as a little flock of birds on your Mac.**
 
@@ -6,34 +6,34 @@ Every chat you have with Claude Code, Codex or Cursor gets its own pixel bird. T
 edge of your screen, so you can look away while they work:
 
 - **Working birds sit on the perch**, each with a bubble saying what its chat is doing ("Writing code · 4 min").
-- **A bird flies to you when a chat needs you.** Tap it and Perch takes you straight to that chat.
+- **A bird flies to you when a chat needs you.** Tap it and FlockAgents takes you straight to that chat.
 - **Finished tasks are eggs** that fly into the home. Your 100th one hatches the rarest bird.
-- **The Perch window** (click the home) lists every chat: what needs you, what's working, what got done today.
+- **The FlockAgents window** (click the home) lists every chat: what needs you, what's working, what got done today.
 
-Perch only reads what each app says it is doing. It never sees your messages, your code or your files, and it never
+FlockAgents only reads what each app says it is doing. It never sees your messages, your code or your files, and it never
 sends anything to an agent.
 
 ## Get it (2 minutes)
 
 1. Download **Perch.zip** from [the latest release](https://github.com/alimoslli/Perch/releases/latest), open it,
-   and drag **Perch** into **Applications**.
-2. Open Perch. The first time, your Mac may say it's from an unidentified developer: open **System Settings →
+   and drag **FlockAgents** into **Applications**.
+2. Open it. The first time, your Mac may say it's from an unidentified developer: open **System Settings →
    Privacy & Security** and click **Open Anyway**.
-3. Perch shows a short welcome. Pick a home, tap **Connect** next to each AI you use, and you're done.
+3. FlockAgents shows a short welcome. Pick a home, tap **Connect** next to each AI you use, and you're done.
 
-Perch keeps itself up to date. The version is in the menu under the little bird at the top of your screen.
+FlockAgents keeps itself up to date. The version is in the menu under the little bird at the top of your screen.
 
 ## Connecting your AI
 
 | App | What to do | What you'll see |
 | --- | --- | --- |
-| **Claude Code** on your Mac | Nothing. Chats show up by themselves. For tasks, helpers and "needs you", tap **Add the plug-in** in Perch (it copies one Terminal line). | Every chat, its steps, eggs for finished to-dos, a bird that flies over when it asks you something |
-| **Codex** (app, terminal or editor) | Tap **Connect**, then trust Perch once in Codex (it asks you to review every new hook). In Codex in Terminal that's `/hooks`. | Every chat, its steps, an egg per finished turn, a bird when it needs your OK |
+| **Claude Code** on your Mac | Nothing. Chats show up by themselves. For tasks, helpers and "needs you", tap **Add the plug-in** in FlockAgents (it copies one Terminal line). | Every chat, its steps, eggs for finished to-dos, a bird that flies over when it asks you something |
+| **Codex** (app, terminal or editor) | Tap **Connect**, then trust FlockAgents once in Codex (it asks you to review every new hook). In Codex in Terminal that's `/hooks`. | Every chat, its steps, an egg per finished turn, a bird when it needs your OK |
 | **Cursor** | Tap **Connect**, then start a new chat in Cursor. | Every chat, its steps and an egg per finished turn |
 | **Claude Code in the cloud** (claude.ai/code) | Optional, about 5 minutes. See [Cloud chats](#cloud-chats). | The same as on your Mac |
 
-Connecting Codex or Cursor only adds Perch's own lines to `~/.codex/hooks.json` or `~/.cursor/hooks.json`. Anything
-else in those files stays, and a copy of the file as it was is saved next to it (`.before-perch`). Perch adds only the
+Connecting Codex or Cursor only adds FlockAgents's own lines to `~/.codex/hooks.json` or `~/.cursor/hooks.json`. Anything
+else in those files stays, and a copy of the file as it was is saved next to it (`.before-perch`). FlockAgents adds only the
 kinds of hooks that can't block or approve anything.
 
 **ChatGPT and Gemini:** not yet. ChatGPT has no way to tell another app what it's doing. Gemini CLI has hooks, so it's
@@ -41,17 +41,17 @@ next.
 
 ## Cloud chats
 
-Chats on claude.ai/code run on Anthropic's computers, not your Mac, so they need a small relay to reach Perch. You make
+Chats on claude.ai/code run on Anthropic's computers, not your Mac, so they need a small relay to reach FlockAgents. You make
 your own, free, and only you have its key.
 
-1. In Perch: **Settings → Cloud chats → Deploy to Vercel**. Vercel asks for a fingerprint: click **copy it here** in
-   Perch and paste it. Vercel gives your relay an address like `https://perch-relay-you.vercel.app`.
-2. Paste that address into Perch and click **Save**.
-3. In claude.ai: **Customize → Plugins**, add the Perch plug-in (`perch-plugin.zip` from the latest release).
+1. In FlockAgents: **Settings → Cloud chats → Deploy to Vercel**. Vercel asks for a fingerprint: click **copy it here** in
+   FlockAgents and paste it. Vercel gives your relay an address like `https://perch-relay-you.vercel.app`.
+2. Paste that address into FlockAgents and click **Save**.
+3. In claude.ai: **Customize → Plugins**, add the FlockAgents plug-in (`perch-plugin.zip` from the latest release).
 4. In each cloud environment you use (claude.ai/code → environment settings):
    - a **variable** `PERCH_URL` = your relay's address,
    - a **network secret** (called "API credentials" in older apps) for your relay's host: a Bearer token sent in the
-     `Authorization` header, whose value is your key (Perch → Cloud chats → **copy key**).
+     `Authorization` header, whose value is your key (FlockAgents → Cloud chats → **copy key**).
 
 The relay keeps only the last report from each chat, in memory, and only its fingerprint of your key.
 
@@ -60,7 +60,7 @@ The relay keeps only the last report from each chat, in memory, and only its fin
 What a report holds: the chat's name, its state (working, needs you, done), one short line about the kind of work
 ("Writing code", or a command's own one-line description), the task it's on from its own to-do list, counts, and
 times. Never what you or the agent wrote, a command, a file's name or a path. On your Mac, reports go into
-`~/Library/Application Support/Perch/agents` and never leave it. The only thing Perch asks for online is a newer
+`~/Library/Application Support/Perch/agents` and never leave it. The only thing FlockAgents asks for online is a newer
 version of itself (from this page), plus your own relay if you set up cloud chats.
 
 ## For developers
@@ -75,5 +75,5 @@ Install the plug-in from a terminal: `claude plugin marketplace add alimoslli/Pe
 
 ## Shortcuts
 
-- **Option+M**: Murmuration. The whole flock comes out and follows your pointer; Option+M again sends them home.
-- **Option+Z is taken** (the owner's LifeFlow skyling uses it). Perch never claims it.
+- **Option+X**: Murmuration. The whole flock comes out and follows your pointer; Option+X again sends them home.
+- **Taken, never claimed by FlockAgents:** Option+Z (the owner's LifeFlow skyling) and Option+M (Wispr Flow, the owner's note taker).

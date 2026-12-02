@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Perch</string>
-  <key>CFBundleDisplayName</key><string>Perch</string>
+  <key>CFBundleName</key><string>FlockAgents</string>
+  <key>CFBundleDisplayName</key><string>FlockAgents</string>
   <key>CFBundleIdentifier</key><string>app.perch.mac</string>
   <key>CFBundleExecutable</key><string>Perch</string>
   <key>CFBundleIconFile</key><string>Perch</string>
