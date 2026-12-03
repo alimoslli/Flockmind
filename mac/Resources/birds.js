@@ -262,20 +262,90 @@ var PerchBirds = (() => {
     }
   };
   const FARM = ["chicken", "duck", "hen", "rooster", "goose", "turkey"];
-  // The Phoenix: the rarest bird. It hatches from your 100th finished task.
+  // Vesper: the one-of-a-kind bird. It hatches from your 100th finished task and is never given out by itself.
+  // Drawn by hand at twice the flock's detail (the `fine` grid, 32 x 40 half-cells): a crown of three gold-tipped plumes,
+  // gold lines by the eyes, a feathered chest and folded wings. Its eyes, mouth and twinkling crest tips are in
+  // half-cells too. The key stays "phoenix" so a bird already earned stays earned.
   SPECIES.phoenix = {
-    name: "Phoenix",
-    call: "KRAAAW!",
+    name: "Vesper",
+    call: "VEEEP!",
     rare: true,
-    eyes: [[5, 5], [9, 5]],
-    beak: { x: 7, y: 7, w: 2, h: 2 },
-    lid: "f",
-    wing: "r",
+    noWings: true,
+    eyes: [[6, 7], [9, 7]],
+    beak: {"x": 7, "y": 8, "w": 2, "h": 2},
+    lid: "V",
+    wing: "D",
     wingY: 11,
     legY: 18,
-    eyeCol: "#2a1424",
-    pal: { k: "#2a1424", f: "#ffc93c", h: "#fff3b0", o: "#ff9a2e", r: "#ff5236", m: "#c2337a", c: "#b8761a" },
-    grid: [".r...o.oo.o...r.", "..r.oo.rr.oo.r..", ".....kkkkkk.....", "....kffffffk....", "...kfhffffffk...", "...kffffffffk...", "...kffffffffk...", "...kfffccfffk...", "...kfffccfffk...", "..kkoffffffokk..", ".krooffffffoork.", "krrooffffffoorrk", "krmooffhhffoomrk", "krrooffffffoorrk", "kmrooffffffoormk", ".kmrooffffoormk.", "..kkmrrffrrmkk..", "....kkkkkkkk....", "....cc....cc....", "...ccc....ccc..."]
+    eyeCol: "#2a2433",
+    fineEyes: [[12, 14, 2, 3], [18, 14, 2, 3]],
+    fineMouth: [15, 18, 2, 1],
+    twinkle: [[15, 2], [8, 4], [23, 4]],
+    pal: {"B": "#b8741c", "D": "#4d3a9a", "E": "#3a2b80", "F": "#f1e9fb", "J": "#fff0b8", "V": "#6f55c9", "b": "#f2b23b", "f": "#cbb9ee", "j": "#ffc24a", "k": "#2a2433", "l": "#9a8cc4", "o": "#d08a1e", "v": "#8f78e2", "w": "#ffffff"},
+    grid: [
+      ".......kk.......",
+      "....j.kjjk.j....",
+      "...kjk.vV.kjk...",
+      "....kVkvVkVk....",
+      "......kvVk......",
+      "......VVVV......",
+      ".....VVVVVV.....",
+      "....kjkVVkjk....",
+      "....kVVVVVVk....",
+      ".....VVVVVV.....",
+      ".....VVVVVV.....",
+      "....kVVFFVVk....",
+      "....DDffffDD....",
+      "...kDvFFFFvDk...",
+      "...kDvFFFFvDk...",
+      "....DDFffFDD....",
+      "....kEDVVDEk....",
+      ".....DDDDDD.....",
+      "......l..l......",
+      "......l..l......",
+    ],
+    fine: [
+      "................................",
+      "..............kjjk..............",
+      "........kk...kjJjjk...kk........",
+      ".......kjjk..kjJjjk..kjjk.......",
+      "......kjJjk...kjjk...kjJjk......",
+      ".......kjjkk..kvVk..kkjjk.......",
+      "........kkVVk.kvVk.kVVkk........",
+      "..........kkVkkvVkkVkk..........",
+      "............kVkvVkVk............",
+      ".............kVvVVk.............",
+      "............kVVVVVVk............",
+      "...........kVvvVVVVVk...........",
+      "..........kVvVVVVVVVVk..........",
+      ".........kVvVVVVVVVVVVk.........",
+      ".........kjVwkVVVVwkVjk.........",
+      ".........kjjkkVVVVkkjjk.........",
+      ".........kVVkkVVVVkkVVk.........",
+      ".........kVVVVbbbBVVVVk.........",
+      ".........kVVVVVbBVVVVVk.........",
+      "..........kVVVVooVVVVk..........",
+      "..........kVVVVVVVVVVk..........",
+      "..........kVVVVVVVVVVk..........",
+      ".........kVVVVFFFFVVVVk.........",
+      "........kDDDvFFFFFFvDDDk........",
+      "........kDDDfFFffFFfDDDk........",
+      ".......kDDDvFffFFffFvDDDk.......",
+      ".......kDEDvFFFFFFFFvDEDk.......",
+      ".......kDDEvfFfFFfFfvEDDk.......",
+      ".......kDDDvFFFffFFFvDDDk.......",
+      ".......kDEDvFFFFFFFFvDEDk.......",
+      ".......kDDEvVFfFFfFVvEDDk.......",
+      "........kDDDDFFffFFDDDDk........",
+      "........kDEDDVFFFFVDDEDk........",
+      ".........kDEDDVVVVDDEDk.........",
+      "..........kDDDDVVDDDDk..........",
+      "..........kDDkkDDkkDDk..........",
+      "...........kkl.kk.lkk...........",
+      ".............l....l.............",
+      ".............l....l.............",
+      "............lll..lll............",
+    ]
   };
   const KINDS = [...FARM, ...Object.keys(SPECIES).filter((k) => !FARM.includes(k))];
   const SVG_W = 68;
@@ -298,6 +368,12 @@ var PerchBirds = (() => {
   const fine = new Map();
   function fineGrid(S) {
     if (fine.has(S)) return fine.get(S);
+    // A bird drawn by hand at the finer size is used as it is: its light and shade are already drawn in.
+    if (S.fine) {
+      const own = S.fine.map((row) => [...row].map((ch) => ch === "." ? null : S.pal[ch] ?? EYE));
+      fine.set(S, own);
+      return own;
+    }
     const at = (x, y) => (S.grid[y] ?? "")[x] ?? ".";
     const out = [];
     for (let y = 0; y < 20; y++) {
@@ -340,6 +416,12 @@ var PerchBirds = (() => {
     return out;
   }
   function eyes(S, look, hi) {
+    // Eyes given in half-cells (a bird drawn at the finer size): the same looks, at that size.
+    if (S.fineEyes) return S.fineEyes.map(([x = 0, y = 0, w = 2, h = 2]) => {
+      const X = x / 2, Y = y / 2, W = w / 2, H = h / 2;
+      if (look === "open") return r(X, Y, W, H, S.eyeCol ?? EYE) + r(X + (hi === 1 ? W - 0.5 : 0), Y + (hi === 2 ? 0.5 : 0), 0.5, 0.5, "#ffffff");
+      return r(X, Y, W, H, S.pal[S.lid] ?? "#ffffff") + r(X, look === "happy" ? Y : Y + H - 0.5, W, 0.5, EYE);
+    }).join("");
     return S.eyes.map(([ex = 0, ey = 0], i) => {
       const [ax = 0, ay = 0, aw = 2, ah = 2] = S.eyeArea ?? [0, 0, 2, 2];
       if (look === "open") {
@@ -370,21 +452,24 @@ var PerchBirds = (() => {
     if (happy) body += eyes(S, "happy", hi);
     else if (sleepy) body += eyes(S, "closed", hi) + (mood === "wait" ? `<g opacity="0">${eyes(S, "open", 0)}${fade("0;0;0;0;0;0;1;0", "4s")}</g>` : "");
     else body += eyes(S, "open", hi) + `<g opacity="0">${eyes(S, "closed", hi)}${fade("0;0;0;0;0;0;0;0;0;0;0;1", "3.6s")}</g>`;
-    if (mood === "egg" || mood === "done" || mood === "failed") body += S.eyes.map(([ex = 0, ey = 0], i) => r(ex + (i === 0 ? 0 : 1), ey + 2 + (S.eyeArea ? 1 : 0), 1, 1, "#ff8f8f")).join("");
-    if (mood === "needs" || mood === "done") {
+    if ((mood === "egg" || mood === "done" || mood === "failed") && !S.fineEyes) body += S.eyes.map(([ex = 0, ey = 0], i) => r(ex + (i === 0 ? 0 : 1), ey + 2 + (S.eyeArea ? 1 : 0), 1, 1, "#ff8f8f")).join("");
+    if ((mood === "needs" || mood === "done") && S.fineMouth) {
+      const [mx = 0, my = 0, mw = 2, mh = 1] = S.fineMouth;
+      body += `<g>${r(mx / 2, my / 2, mw / 2, mh / 2, "#6b1f2a")}${fade("1;1;0;0", "0.6s")}</g>`;
+    } else if (mood === "needs" || mood === "done") {
       const b = S.beak;
       const last = b.y + b.h - 1;
       const lower = S.pal[(S.grid[last] ?? "")[b.x] ?? "k"] ?? EYE;
       body += `<g>${r(b.x, last, b.w, 1, "#6b1f2a")}${r(b.x, last + 1, b.w, 1, lower)}${fade("1;1;0;0", "0.6s")}</g>`;
     }
-    if (mood === "needs" || mood === "onit") {
+    if ((mood === "needs" || mood === "onit") && !S.noWings) {
       const c = S.pal[S.wing] ?? GREY;
       const wy = S.wingY;
       const wing = (pts, tips) => pts.map(([x = 0, y = 0]) => r(x, wy + y, 1, 1, c) + r(15 - x, wy + y, 1, 1, c)).join("") + tips.map(([x = 0, y = 0]) => r(x, wy + y, 1, 1, K) + r(15 - x, wy + y, 1, 1, K)).join("");
       body += `<g>${wing([[-1, 0], [-2, -1], [-2, 0], [-3, -2], [-3, -1]], [[-4, -2], [-3, -3]])}${fade("1;0", "0.3s")}</g>`;
       body += `<g opacity="0">${wing([[-1, 0], [-2, 0], [-3, 1], [-2, 1]], [[-4, 1]])}${fade("0;1", "0.3s")}</g>`;
     }
-    if (mood === "stretch") {
+    if (mood === "stretch" && !S.noWings) {
       const c = S.pal[S.wing] ?? GREY;
       const wy = S.wingY;
       const out = [[-1, 0], [-2, -1], [-2, 0], [-3, -1], [-3, -2]].map(([x = 0, y = 0]) => r(x, wy + y, 1, 1, c) + r(15 - x, wy + y, 1, 1, c)).join("") + r(-4, wy - 2, 1, 1, K) + r(19, wy - 2, 1, 1, K);
@@ -424,11 +509,11 @@ var PerchBirds = (() => {
       else if (mood === "egg" && i === n - 1) fx += `<g>${whole}${move("0 -2;0 0;0 0;0 0;0 0;0 0", "1.8s")}</g>`;
       else fx += whole;
     }
-    if (S.rare) {
-      // Sparkles twinkle round it, and its crest flickers like a flame.
-      const spark = (x, y, dur, at) => `<g opacity="0">${r(x, y - 0.5, 0.5, 1.5, "#fff3b0")}${r(x - 0.5, y, 1.5, 0.5, "#fff3b0")}${r(x, y, 0.5, 0.5, "#ffffff")}<animate attributeName="opacity" values="${at}" dur="${dur}" repeatCount="indefinite" calcMode="discrete"/></g>`;
-      fx += spark(4.5, 10, "1.6s", "0;1;1;0;0;0;0;0") + spark(21.5, 12.5, "1.9s", "0;0;0;1;1;0;0;0") + spark(5, 23, "2.2s", "0;0;0;0;0;1;1;0") + spark(21.5, 24.5, "1.7s", "1;0;0;0;0;0;1;0") + spark(13, 4.5, "2.4s", "0;0;1;0;0;0;0;1");
-      body += `<g>${r(6, 0, 1, 1, "#fff3b0")}${r(9, 1, 1, 1, "#fff3b0")}${fade("1;0;1;1;0;1", "0.9s")}</g>`;
+    if (S.twinkle) {
+      // The tips of its crown catch the light one after another; quicker when a chat needs you.
+      const beat = mood === "needs" ? "0.9s" : "2.4s";
+      const at = ["1;0;0;0;0;0", "0;0;1;0;0;0", "0;0;0;0;1;0"];
+      body += S.twinkle.map(([x = 0, y = 0], i) => `<g opacity="0">${r(x / 2, y / 2, 0.5, 0.5, "#ffffff")}${fade(at[i % 3] ?? "1;0", beat)}</g>`).join("");
     }
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SVG_W} ${SVG_H}" shape-rendering="crispEdges">` + (bare ? "" : `<rect width="${SVG_W}" height="${SVG_H}" rx="3" fill="#cfe6f5"/>${r(0, 28, SVG_W, 1, "#6b4f33")}`) + `<g>${hop}<g transform="translate(${OX} ${OY})">${legs}<g>${bob}${body}</g></g></g>${fx}</svg>`;
   }

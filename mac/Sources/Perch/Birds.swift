@@ -25,8 +25,17 @@ struct Species {
     let legY: Int
     let palette: [Character: NSColor]
     let grid: [[Character]]
-    /// The rare bird (the Phoenix): it hatches from your 100th finished task, sparkles, and is never given out by itself.
+    /// The rare bird (Vesper): it hatches from your 100th finished task and is never given out by itself.
     let rare: Bool
+    /// A bird drawn by hand at the finer size (32 x 40 half-cells), used as it is instead of the doubled grid.
+    let fine: [[Character]]?
+    /// For a bird drawn at the finer size, in half-cells: each eye's box [x, y, w, h], the mouth's box, and the crown
+    /// tips that catch the light.
+    let fineEyes: [[Int]]
+    let fineMouth: [Int]?
+    let twinkle: [[Int]]
+    /// It never flaps (its wings stay folded).
+    let noWings: Bool
 }
 
 let inkColor = hexColor("#1d1b22")
@@ -72,7 +81,12 @@ let allSpecies: [String: Species] = {
             legY: number(s["legY"]),
             palette: palette,
             grid: rows.map { Array($0) },
-            rare: (s["rare"] as? Bool) ?? false)
+            rare: (s["rare"] as? Bool) ?? false,
+            fine: (s["fine"] as? [String])?.map { Array($0) },
+            fineEyes: (s["fineEyes"] as? [[Any]] ?? []).map { box in box.map { number($0) } },
+            fineMouth: (s["fineMouth"] as? [Any])?.map { number($0) },
+            twinkle: (s["twinkle"] as? [[Any]] ?? []).map { pt in pt.map { number($0) } },
+            noWings: (s["noWings"] as? Bool) ?? false)
     }
     return out
 }()
@@ -150,6 +164,12 @@ func toned(_ color: NSColor, _ amount: CGFloat) -> NSColor {
 private var fineGrids: [String: [[NSColor?]]] = [:]
 private func fineGrid(_ s: Species) -> [[NSColor?]] {
     if let known = fineGrids[s.name] { return known }
+    // A bird drawn by hand at the finer size is used as it is: its light and shade are already drawn in.
+    if let own = s.fine {
+        let colors = own.map { row in row.map { ch -> NSColor? in ch == "." ? nil : (s.palette[ch] ?? inkColor) } }
+        fineGrids[s.name] = colors
+        return colors
+    }
     let at: (Int, Int) -> Character = { x, y in
         guard y >= 0, y < s.grid.count, x >= 0, x < s.grid[y].count else { return "." }
         return s.grid[y][x]
@@ -203,6 +223,21 @@ private func drawBody(_ p: Painter, _ s: Species, rows range: Range<Int>, skipRi
 private enum EyeLook { case open, closed, happy }
 
 private func drawEyes(_ p: Painter, _ s: Species, _ look: EyeLook, glance: Int) {
+    // Eyes given in half-cells (a bird drawn at the finer size): the same looks, at that size.
+    if !s.fineEyes.isEmpty {
+        for box in s.fineEyes where box.count >= 4 {
+            let x = CGFloat(box[0]) / 2, y = CGFloat(box[1]) / 2, w = CGFloat(box[2]) / 2, h = CGFloat(box[3]) / 2
+            switch look {
+            case .open:
+                p.dot(x, y, w, h, s.eyeColor)
+                p.dot(x + (glance == 1 ? w - 0.5 : 0), y + (glance == 2 ? 0.5 : 0), 0.5, 0.5, .white)
+            case .closed, .happy:
+                p.dot(x, y, w, h, s.palette[s.lid] ?? .white)
+                p.dot(x, look == .happy ? y : y + h - 0.5, w, 0.5, inkColor)
+            }
+        }
+        return
+    }
     for (i, eye) in s.eyes.enumerated() where eye.count >= 2 {
         let ex = eye[0], ey = eye[1]
         switch look {
@@ -222,6 +257,7 @@ private func drawEyes(_ p: Painter, _ s: Species, _ look: EyeLook, glance: Int) 
 }
 
 private func drawWings(_ p: Painter, _ s: Species, up: Bool) {
+    if s.noWings { return }
     let color = s.palette[s.wing] ?? hexColor("#7d8797")
     let cells: [(Int, Int)] = up ? [(-1, 0), (-2, -1), (-2, 0), (-3, -2), (-3, -1)] : [(-1, 0), (-2, 0), (-3, 1), (-2, 1)]
     for (x, y) in cells {
@@ -269,7 +305,14 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
     let tapping = mood == .waiting
     let tucked = mood == .longWait
     drawBody(bird, s, rows: s.legY..<20, skipRightLeg: tapping || tucked)
-    if tapping {
+    if tapping, s.fine != nil {
+        // The right foot taps, lifted from the finer drawing.
+        let lifted = bird.moved(0, tick % 5 == 1 ? -1 : 0)
+        let grid = fineGrid(s)
+        for y in (s.legY * 2)..<grid.count {
+            for x in 16..<min(32, grid[y].count) { if let color = grid[y][x] { lifted.dot(CGFloat(x) / 2, CGFloat(y) / 2, 0.5, 0.5, color) } }
+        }
+    } else if tapping {
         let lifted = bird.moved(0, tick % 5 == 1 ? -1 : 0)
         for y in s.legY..<20 where y < s.grid.count {
             for (x, ch) in s.grid[y].enumerated() where ch != "." && x >= 8 { lifted.cell(x, y, 1, 1, s.palette[ch] ?? inkColor) }
@@ -290,7 +333,13 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
     if out {
         // X's for eyes, and the tongue hanging out of its beak.
         let lid = s.palette[s.lid] ?? .white
-        for eye in s.eyes where eye.count >= 2 {
+        for box in s.fineEyes where box.count >= 4 {
+            // At the finer size: the eye shut tight, a line across it.
+            let x = CGFloat(box[0]) / 2, y = CGFloat(box[1]) / 2, w = CGFloat(box[2]) / 2, h = CGFloat(box[3]) / 2
+            body.dot(x, y, w, h, lid)
+            body.dot(x - 0.5, y + h / 2 - 0.25, w + 1, 0.5, inkColor)
+        }
+        for eye in s.eyes where eye.count >= 2 && s.fineEyes.isEmpty {
             let ex = CGFloat(eye[0]), ey = CGFloat(eye[1])
             body.cell(eye[0], eye[1], 2, 2, lid)
             for k in 0..<4 {
@@ -300,14 +349,24 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
             }
         }
         let tongue = hexColor("#ff7a9a")
-        body.dot(CGFloat(s.beakX) + CGFloat(s.beakW) / 2 - 0.5, CGFloat(s.beakY + s.beakH), 1, 1.5, tongue)
-        body.dot(CGFloat(s.beakX) + CGFloat(s.beakW) / 2 - 0.5, CGFloat(s.beakY + s.beakH) + 1.5, 1, 0.5, hexColor("#d94f72"))
+        if let m = s.fineMouth, m.count >= 4 {
+            let tx = CGFloat(m[0]) / 2, ty = CGFloat(m[1] + m[3]) / 2
+            body.dot(tx, ty, CGFloat(m[2]) / 2, 1, tongue)
+            body.dot(tx, ty + 1, CGFloat(m[2]) / 2, 0.5, hexColor("#d94f72"))
+        } else {
+            body.dot(CGFloat(s.beakX) + CGFloat(s.beakW) / 2 - 0.5, CGFloat(s.beakY + s.beakH), 1, 1.5, tongue)
+            body.dot(CGFloat(s.beakX) + CGFloat(s.beakW) / 2 - 0.5, CGFloat(s.beakY + s.beakH) + 1.5, 1, 0.5, hexColor("#d94f72"))
+        }
     }
     if mood == .needsYou || mood == .onIt { drawWings(body, s, up: tick % 2 == 0) }
     if mood == .stretch && (tick / 3) % 4 != 0 && (tick / 3) % 4 != 3 { drawWings(body, s, up: true) }
     if (mood == .needsYou || mood == .done) && tick % 4 < 2 {
-        let last = s.beakY + s.beakH - 1
-        body.cell(s.beakX, last, s.beakW, 1, hexColor("#6b1f2a"))
+        if let m = s.fineMouth, m.count >= 4 {
+            body.dot(CGFloat(m[0]) / 2, CGFloat(m[1]) / 2, CGFloat(m[2]) / 2, CGFloat(m[3]) / 2, hexColor("#6b1f2a"))
+        } else {
+            let last = s.beakY + s.beakH - 1
+            body.cell(s.beakX, last, s.beakW, 1, hexColor("#6b1f2a"))
+        }
     }
 
     // Small things around the bird.
@@ -375,17 +434,14 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
         friendX += 9
     }
 
-    // The rare bird sparkles, and its crest flickers like a flame.
-    if s.rare {
-        let gold = hexColor("#fff3b0")
-        let spots: [(CGFloat, CGFloat, Int)] = [(-0.5, 2, 0), (16.5, 4.5, 3), (0, 15, 5), (16.5, 16.5, 6), (8, -3.5, 2)]
-        for (sx, sy, phase) in spots where (tick / 2 + phase) % 8 < 2 {
-            let sp = bird.moved(sx, sy)
-            sp.dot(0, -0.5, 0.5, 1.5, gold)
-            sp.dot(-0.5, 0, 1.5, 0.5, gold)
-            sp.dot(0, 0, 0.5, 0.5, .white)
+    // The tips of its crown catch the light one after another; quicker when a chat needs you.
+    if !s.twinkle.isEmpty {
+        let beat = mood == .needsYou ? 2 : 5
+        let lit = (tick / beat) % (s.twinkle.count * 2)
+        if lit % 2 == 0, s.twinkle.indices.contains(lit / 2) {
+            let pt = s.twinkle[lit / 2]
+            if pt.count >= 2 { body.dot(CGFloat(pt[0]) / 2, CGFloat(pt[1]) / 2, 0.5, 0.5, .white) }
         }
-        if tick % 6 < 3 { bird.dot(6, 0, 1, 1, gold); bird.dot(9, 1, 1, 1, gold) }
     }
 
     // Eggs: one per finished task. When everything is done they rock for joy.

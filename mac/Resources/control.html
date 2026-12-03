@@ -584,7 +584,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
       const birds = S.birds.kinds.map(k => {
         if (k.rare) {
           const ok = S.birds.unlocked;
-          return `<button type="button" class="rare${ok ? '' : ' locked'}" data-bird="${k.key}" data-id="${esc(r.id)}" ${ok ? '' : 'aria-disabled="true"'} aria-pressed="${r.kind === k.key}">${svg(k.key, ok ? 'hum' : 'asleep')}<span><b>Rarest</b>${ok ? 'Phoenix' : `Hatches from your 100th finished task · ${S.birds.eggsEver} of 100`}</span></button>`;
+          return `<button type="button" class="rare${ok ? '' : ' locked'}" data-bird="${k.key}" data-id="${esc(r.id)}" ${ok ? '' : 'aria-disabled="true"'} aria-pressed="${r.kind === k.key}">${svg(k.key, ok ? 'hum' : 'asleep')}<span><b>Rarest</b>${ok ? esc(k.name) : `Hatches from your 100th finished task · ${S.birds.eggsEver} of 100`}</span></button>`;
         }
         return `<button type="button" data-bird="${k.key}" data-id="${esc(r.id)}" aria-pressed="${r.kind === k.key}" title="${esc(k.name)}">${svg(k.key, 'still')}</button>`;
       }).join('');

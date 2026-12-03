@@ -38,7 +38,7 @@ enum BirdMode: String, CaseIterable {
 
 /// A bird's bubble colors: a light wash of its feathers and its strongest color for the outline and name.
 func bubbleLook(_ kind: String) -> (bg: NSColor, ink: NSColor) {
-    let fixed: [String: (String, String)] = ["chicken": ("#fde4df", "#b8342a"), "flamingo": ("#fde6ee", "#b84d76"), "duck": ("#fff0d4", "#b5650c"), "phoenix": ("#fff3c4", "#c2337a")]
+    let fixed: [String: (String, String)] = ["chicken": ("#fde4df", "#b8342a"), "flamingo": ("#fde6ee", "#b84d76"), "duck": ("#fff0d4", "#b5650c"), "phoenix": ("#efe8fb", "#5b41ad")]
     if let f = fixed[kind] { return (hexColor(f.0), hexColor(f.1)) }
     guard let s = species(kind) else { return (hexColor("#fffaf0"), outlineColor) }
     var counts: [Character: Int] = [:]

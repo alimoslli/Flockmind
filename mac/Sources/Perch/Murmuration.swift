@@ -239,7 +239,7 @@ final class Murmuration {
 
 // ---- The dance: the Flock Party ----
 // Ten seconds of party. The lights go down, a pixel disco ball drops and a neon FLOCK PARTY sign flickers on; every
-// bird pops out of the home onto a light-up dance floor in a party hat; the secret Phoenix is the DJ, a size bigger,
+// bird pops out of the home onto a light-up dance floor in a party hat; Vesper (the 100-task bird) is the DJ, a size bigger,
 // behind its booth; speakers thump on each side. Everyone dances on the same beat, a new move every four beats (bob,
 // side-step, spin, jump), every other bird mirrored. Confetti on the last beats, a bow, lights up, and home.
 // The music is one track made in code (kick, claps, hats and a chirp tune), started with the show so it stays in time.
@@ -493,7 +493,7 @@ private final class PartyView: NSView {
                 ctx.setFillColor(hexColor("#6c7586").withAlphaComponent(lights).cgColor); ctx.fillEllipse(in: CGRect(x: sx - cr * 0.4 * bump, y: cy - cr * 0.4 * bump, width: cr * 0.8 * bump, height: cr * 0.8 * bump))
             }
         }
-        // The DJ: the secret Phoenix, a size bigger, behind its booth.
+        // The DJ: Vesper, the 100-task bird, a size bigger, behind its booth.
         let djX = W / 2, djY = H - 245
         if lights > 0.05 {
             ctx.setAlpha(lights)

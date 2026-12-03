@@ -1096,7 +1096,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The dance: every kind of bird, the rare one only once it's earned.
     @objc private func danceNow() {
-        // Every bird dances; the secret Phoenix is always the DJ.
+        // Every bird dances; Vesper, the 100-task bird, is always the DJ.
         stage.dance.sound = soundsOn
         stage.playDance(kinds: kindOrder.filter { allSpecies[$0]?.rare != true })
     }
