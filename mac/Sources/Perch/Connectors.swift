@@ -169,5 +169,5 @@ enum Connectors {
     }
 
     /// Vercel's one-click page for your own copy of the relay.
-    static let deployURL = URL(string: "https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Falimoslli%2FPerch&root-directory=server&project-name=perch-relay&repository-name=perch-relay&env=PERCH_KEY_SHA256&envDescription=Paste%20the%20fingerprint%20Perch%20copied%20for%20you")!
+    static let deployURL = URL(string: "https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Falimoslli%2FPerch&root-directory=server&project-name=flockmind-relay&repository-name=flockmind-relay&env=PERCH_KEY_SHA256&envDescription=Paste%20the%20fingerprint%20Flockmind%20copied%20for%20you")!
 }

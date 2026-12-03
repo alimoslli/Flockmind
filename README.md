@@ -55,7 +55,7 @@ Chats on claude.ai/code run on Anthropic's computers, not your Mac, so they need
 your own, free, and only you have its key.
 
 1. In Flockmind: **Settings → Cloud chats → Deploy to Vercel**. Vercel asks for a fingerprint: click **copy it here** in
-   Flockmind and paste it. Vercel gives your relay an address like `https://perch-relay-you.vercel.app`.
+   Flockmind and paste it. Vercel gives your relay an address like `https://flockmind-relay-you.vercel.app`.
 2. Paste that address into Flockmind and click **Save**.
 3. In claude.ai: **Customize → Plugins**, add the Flockmind plug-in (`perch-plugin.zip` from the latest release).
 4. In each cloud environment you use (claude.ai/code → environment settings):

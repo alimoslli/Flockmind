@@ -611,7 +611,7 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
     $('#notes').innerHTML = out.join('');
   }
 
-  // ---- Your AI: which apps report to Perch ----
+  // ---- Your AI: which apps report to Flockmind ----
   const PILL = { connected: ['ok', 'Connected'], ready: ['ok', 'Ready'], off: ['off', 'Not connected'], missing: ['', 'Not on this Mac'] };
   function conns() {
     return `<div class="conns">${(S.connect || []).map(c => {

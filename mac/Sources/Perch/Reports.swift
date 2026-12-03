@@ -61,7 +61,8 @@ final class ReportReader {
         // Copies set up before relays were your own used the first relay: keep it for them.
         if defaults.string(forKey: "server") == nil && !key.isEmpty { defaults.set("https://perch-ali-b745.vercel.app", forKey: "server") }
         // The owner once made a second, empty relay by following the setup meant for others: go back to his own.
-        if let s = defaults.string(forKey: "server"), s.contains("perch-relay") { defaults.set("https://perch-ali-b745.vercel.app", forKey: "server") }
+        // Only his (his Vercel team is ali-b745): anyone else's relay made from the same button is theirs to keep.
+        if let s = defaults.string(forKey: "server"), s.contains("perch-relay"), s.contains("ali-b745") { defaults.set("https://perch-ali-b745.vercel.app", forKey: "server") }
         // A key box that got the key's fingerprint pasted into it: put back the key it replaced, when there is one.
         if key.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil, let before = defaults.string(forKey: "previousKey"), !before.isEmpty {
             try? before.write(to: keyFile, atomically: true, encoding: .utf8)

@@ -41,7 +41,7 @@ final class Updater {
         guard canUpdate else { finish("Updates start once Flockmind is in Applications.", done); return }
         busy = true
         var request = URLRequest(url: latest)
-        request.setValue("Perch", forHTTPHeaderField: "User-Agent")
+        request.setValue("Flockmind", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 20
         URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
