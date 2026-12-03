@@ -18,7 +18,7 @@ sends anything to an agent.
 
 ## Get it (2 minutes)
 
-1. Download **Flockmind.zip** from [the latest release](https://github.com/alimoslli/Flockmind/releases/latest) (under
+1. Download **Flockmind.zip** from [the latest release](../../releases/latest) (under
    **Assets**). Open the zip in your Downloads and drag **Flockmind** into **Applications**.
 2. Open Flockmind. The first time, your Mac says Apple could not check it, because Flockmind isn't from the App Store
    yet: click **Done**. Then open **System Settings → Privacy & Security**, scroll down to "Flockmind was blocked",
@@ -88,7 +88,7 @@ version of itself (from this page), plus your own relay if you set up cloud chat
 - `server/`: the relay for cloud chats (one Vercel function).
 - `docs/developer-account.md`: switching to Apple-notarized builds.
 
-Install the plug-in from a terminal: `claude plugin marketplace add alimoslli/Flockmind` then
+Install the plug-in from a terminal: `claude plugin marketplace add alimoslli/Perch` then
 `claude plugin install perch@perch`.
 
 ## Shortcuts

@@ -69,7 +69,8 @@ enum Connectors {
     static func connect(_ key: String) -> String? {
         switch key {
         case "claude":
-            let line = "claude plugin marketplace add alimoslli/Flockmind && claude plugin install perch@perch"
+            // The repository's name today. GitHub forwards it once it is renamed Flockmind, so this keeps working.
+            let line = "claude plugin marketplace add alimoslli/Perch && claude plugin install perch@perch"
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(line, forType: .string)
             return "Copied. Paste it into Terminal and press Return, then restart Claude Code. In the Claude app you can also add it under Customize → Plugins."

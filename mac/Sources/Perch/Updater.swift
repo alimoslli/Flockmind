@@ -5,8 +5,9 @@ import AppKit
 // carries the same signature, the Mac keeps Perch's permission across updates.
 
 final class Updater {
-    /// The public downloads page's newest build.
-    private let latest = URL(string: "https://api.github.com/repos/alimoslli/Flockmind/releases/latest")!
+    /// The public downloads page's newest build: under the app's name, and under the repository's old name (Perch) until
+    /// it is renamed. Either one answering is enough, so updates work before and after the rename.
+    private let pages = ["https://api.github.com/repos/alimoslli/Flockmind/releases/latest", "https://api.github.com/repos/alimoslli/Perch/releases/latest"].compactMap(URL.init(string:))
     /// The fingerprint of Perch's own signing certificate. A download signed with anything else is never installed.
     private let pinnedCertificate = "36ab8b6bc82bc6cb92040f70bf1553f44167953a"
     /// Once Perch has an Apple developer account, builds are signed with its Developer ID instead. This build only
@@ -40,12 +41,18 @@ final class Updater {
         guard !busy else { done?(asked ? "Installing the update now." : status); return }
         guard canUpdate else { finish("Updates start once Flockmind is in Applications.", done); return }
         busy = true
-        var request = URLRequest(url: latest)
+        look(at: 0, ready: ready, done: done)
+    }
+
+    /// Asks one downloads page for the newest build; when it doesn't answer, the next one.
+    private func look(at index: Int, ready: @escaping () -> Bool, done: ((String) -> Void)?) {
+        var request = URLRequest(url: pages[index])
         request.setValue("Flockmind", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 20
         URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
             guard let self = self else { return }
+            if (response as? HTTPURLResponse)?.statusCode != 200, index + 1 < self.pages.count { return self.look(at: index + 1, ready: ready, done: done) }
             guard (response as? HTTPURLResponse)?.statusCode == 200, let data = data,
                   let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let tag = top["tag_name"] as? String,
