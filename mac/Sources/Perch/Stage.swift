@@ -94,13 +94,13 @@ private func notched(_ r: CGRect, _ color: NSColor) {
 }
 
 /// Draws a bird with its top-left at (x, y), `unit` points a cell, facing left when `flip`.
-func drawBird(_ ctx: CGContext, kind: String, mood: Mood, tick: Int, x: CGFloat, y: CGFloat, unit: CGFloat, helpers: Int = 0, flip: Bool = false) {
+func drawBird(_ ctx: CGContext, kind: String, mood: Mood, tick: Int, x: CGFloat, y: CGFloat, unit: CGFloat, helpers: Int = 0, flip: Bool = false, signs: Bool = true) {
     ctx.saveGState()
     ctx.setShouldAntialias(false)
     ctx.translateBy(x: x, y: y)
     if flip { ctx.translateBy(x: 16 * unit, y: 0); ctx.scaleBy(x: -1, y: 1) }
     ctx.translateBy(x: -5 * unit, y: -8 * unit)
-    drawScene(ctx, unit: unit, kind: kind, mood: mood, tick: tick, eggs: 0, helpers: helpers)
+    drawScene(ctx, unit: unit, kind: kind, mood: mood, tick: tick, eggs: 0, helpers: helpers, signs: signs)
     ctx.restoreGState()
 }
 
@@ -251,7 +251,7 @@ final class HomeView: NSView {
         for (i, bird) in perched.enumerated() where !away.contains(bird.id) && !hidden.contains(bird.id) {
             let r = birdRect(i)
             let mood: Mood = (hopUntil[bird.id] ?? .distantPast) > now ? .done : bird.mood
-            drawBird(ctx, kind: bird.kind, mood: mood, tick: tick + i * 3, x: r.minX, y: r.minY, unit: birdUnit(i), flip: left)
+            drawBird(ctx, kind: bird.kind, mood: mood, tick: tick + i * 3, x: r.minX, y: r.minY, unit: birdUnit(i), flip: left, signs: !holdsLabel(i, hidden: hidden))
             // Bird Choir: a little note floats up from a bird that just chirped.
             if let until = noteUntil[bird.id], until > now {
                 let k = CGFloat(1 - until.timeIntervalSince(now) / 0.9)
@@ -309,8 +309,18 @@ final class HomeView: NSView {
         (done as NSString).draw(at: CGPoint(x: badge.minX + 7, y: badge.minY + 1.5), withAttributes: [.font: font, .foregroundColor: hexColor("#fff7e6")])
     }
 
+    /// Whether a bird on the perch holds up a label now: the one you're pointing at, your open chat's, or one that
+    /// needs you. Its signs (a thought, a Z) are left out meanwhile, since the label says it in words.
+    private func holdsLabel(_ i: Int, hidden: Set<String>) -> Bool {
+        guard perched.indices.contains(i) else { return false }
+        let bird = perched[i]
+        guard !bird.line.isEmpty, !away.contains(bird.id), !hidden.contains(bird.id), (stacks[bird.id] ?? []).isEmpty else { return false }
+        return (bird.id == hoverId && hoverUntil > Date()) || bird.isYou || bird.needs
+    }
+
     /// A bird holds up a label (its name and a few words) when you point at it; your open chat's bird always does.
-    /// A label sits as low as it can without touching another.
+    /// A label sits as low as it can without touching another, high enough that the bird can hop under it; its stick
+    /// follows the bird's head as it hops and bobs.
     private func drawLabels(_ ctx: CGContext, hidden: Set<String>) {
         let look = labelLook(theme)
         var ends: [CGFloat] = [-.infinity, -.infinity]
@@ -319,10 +329,7 @@ final class HomeView: NSView {
         ctx.setShouldAntialias(true)
         for i in order {
             let bird = perched[i]
-            guard !bird.line.isEmpty, !away.contains(bird.id), !hidden.contains(bird.id), (stacks[bird.id] ?? []).isEmpty else { continue }
-            // Only the bird you're pointing at, and the bird of the chat you have open, hold up a label.
-            let hovered = bird.id == hoverId && hoverUntil > Date()
-            guard hovered || bird.isYou || bird.needs else { continue }
+            guard holdsLabel(i, hidden: hidden) else { continue }
             let flag: LabelFlag = bird.needs ? .needs : bird.mood == .knockedOut ? .out : bird.mood == .done ? .done : .none
             let text: String
             switch flag {
@@ -341,8 +348,11 @@ final class HomeView: NSView {
             // Left to right: the lowest height where it doesn't touch the label before it.
             let level = ends.firstIndex { lo > $0 + 6 } ?? 1
             ends[level] = hi
-            let head = r.minY + 6
-            drawLabel(ctx, x: r.midX, bottom: head - 6 - CGFloat(level) * (labelHeight + 5), head: head, name: name, text: text, look: look, flag: flag, battery: charge)
+            let unit = birdUnit(i)
+            let shown: Mood = (hopUntil[bird.id] ?? .distantPast) > Date() ? .done : bird.mood
+            let motion = birdMotion(shown, tick: tick + i * 3)
+            let head = r.minY + 6 + CGFloat(motion.y + motion.bob) * unit
+            drawLabel(ctx, x: r.midX, bottom: r.minY - 2 * unit - 2 - CGFloat(level) * (labelHeight + 5), head: head, name: name, text: text, look: look, flag: flag, battery: charge)
         }
         ctx.restoreGState()
     }
@@ -641,7 +651,7 @@ final class FlyerView: NSView {
         ctx.clear(bounds)
         goRect = .zero
         let r = birdRect
-        drawBird(ctx, kind: bird.kind, mood: bird.mood, tick: tick, x: r.minX, y: r.minY, unit: unit, helpers: bird.helpers, flip: flip)
+        drawBird(ctx, kind: bird.kind, mood: bird.mood, tick: tick, x: r.minX, y: r.minY, unit: unit, helpers: bird.helpers, flip: flip, signs: false)
         ctx.setShouldAntialias(true)
         if asking && (bird.needs || !bird.ask.isEmpty) {
             drawAsk(above: r)
@@ -657,7 +667,8 @@ final class FlyerView: NSView {
                 let first = bird.line.components(separatedBy: " · ").first ?? bird.line
                 text = first.count > 24 ? String(first.prefix(23)) + "…" : first
             }
-            drawLabel(ctx, x: r.midX, bottom: r.minY - 4, head: r.minY + 2 * unit, name: bird.isYou ? "You · \(bird.name)" : bird.name, text: text, look: look, flag: flag, battery: nil)
+            let motion = birdMotion(bird.mood, tick: tick)
+            drawLabel(ctx, x: r.midX, bottom: r.minY - 2 * unit - 2, head: r.minY + 2 * unit + CGFloat(motion.y + motion.bob) * unit, name: bird.isYou ? "You · \(bird.name)" : bird.name, text: text, look: look, flag: flag, battery: nil)
         }
     }
 

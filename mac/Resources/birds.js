@@ -358,6 +358,60 @@ var PerchBirds = (() => {
   const fade = (values, dur) => `<animate attributeName="opacity" values="${values}" dur="${dur}" repeatCount="indefinite" calcMode="discrete"/>`;
   const move = (values, dur) => `<animateTransform attributeName="transform" type="translate" values="${values}" dur="${dur}" repeatCount="indefinite" calcMode="discrete"/>`;
   const glyph = (rows, x, y, c) => rows.map((row, j) => [...row].map((ch, i) => ch === "#" ? r(x + i, y + j, 1, 1, c) : "").join("")).join("");
+  // The Mac app's clock moves a bird one step about six times a second; these play the same steps.
+  const TICK = 1 / 6;
+  const steps = (xs, ys) => {
+    const n = Math.max(xs.length, ys.length);
+    return move(Array.from({ length: n }, (_, i) => `${xs[i % xs.length] ?? 0} ${ys[i % ys.length] ?? 0}`).join(";"), `${(n * TICK).toFixed(3)}s`);
+  };
+  const shown = (on) => fade(on.map((v) => (v ? 1 : 0)).join(";"), `${(on.length * TICK).toFixed(3)}s`);
+  // How a bird moves in each mood, one step a tick, in cells: the whole bird (x, y; up is negative) and how far its
+  // body sinks over its feet (bob). Kept the same as birdMotion in Birds.swift.
+  const MOTION = {
+    onit: { y: [0, -2, -2, 0], bob: [1, 0, 0, 0] },
+    needs: { y: [0, -1, -2, -2, -1, 0], bob: [1, 0, 0, 0, 0, 0] },
+    done: { y: [0, -2, -2, 0, 0, 0], bob: [1, 0, 0, 1, 0, 0] },
+    failed: { x: [0, -1, 0, 1] },
+    hum: { x: [0, 1, 2, 1, 0, -1, -2, -1] },
+    stretch: { y: [0, 0, 0, -1, -1, -1, -1, -1, -1, 0, 0, 0] },
+    working: { bob: [0, 1, 0, 1, 0, 0, 0, 0] },
+    thinking: { bob: [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1] },
+    asleep: { bob: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1] },
+    egg: { bob: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    peck: { bob: [0, 2, 2, 0, 2, 2, 0, 0, 0, 0] },
+    waiting: { x: [0, -1, 0, -1, 0, 0, 0, 0] },
+    catch: { bob: [0, 0, 0, 0, 0, 0, 0, 1, 0] },
+  };
+  // A sign over a bird (a thought, a Z, a note): "#" in its colour, with ink around it so it shows on any desktop,
+  // light or dark. A solid sign gets a rounded outline; an open one (a Z, a note, a spark) sits on a little ink tile,
+  // so its shape still reads on a light desktop.
+  const sign = (rows, x, y, fill) => {
+    const at = (i, j) => (rows[j] ?? "")[i] ?? ".";
+    const width = Math.max(...rows.map((row) => row.length));
+    const open = OPEN.has(rows);
+    let out = "";
+    for (let j = -1; j <= rows.length; j++) {
+      for (let i = -1; i <= width; i++) {
+        if (at(i, j) === "#") out += r(x + i, y + j, 1, 1, fill);
+        else if (at(i - 1, j) === "#" || at(i + 1, j) === "#" || at(i, j - 1) === "#" || at(i, j + 1) === "#") out += r(x + i, y + j, 1, 1, K);
+        else if (open && (at(i - 1, j - 1) === "#" || at(i + 1, j - 1) === "#" || at(i - 1, j + 1) === "#" || at(i + 1, j + 1) === "#")) out += r(x + i, y + j, 1, 1, K);
+      }
+    }
+    return out;
+  };
+  const SIGNS = {
+    cloud: [".#######.", "#########", "#########", ".#######."],
+    z: ["#####", "...#.", "..#..", ".#...", "#####"],
+    note: ["..#", "..#", "###", "###"],
+    bang: ["##", "##", "##", "##", "##", "..", "##", "##"],
+    spark: [".#.", "###", ".#."],
+  };
+  const OPEN = new Set([SIGNS.z, SIGNS.note, SIGNS.spark]);
+  // The top row of a bird's drawing, so signs float just over its head.
+  const topRow = (S) => {
+    if (S.fine) return Math.floor(S.fine.findIndex((row) => /[^.]/.test(row)) / 2);
+    return Math.max(0, S.grid.findIndex((row) => /[^.]/.test(row)));
+  };
   // Each sprite is drawn at twice its grid: Scale2x rounds the stair-step edges, then a light rim on top edges and a
   // soft shade on bottom edges give the feathers more detail. Faces and moods still use the 16 x 20 grid.
   const tone = (hex, amt) => {
@@ -438,7 +492,7 @@ var PerchBirds = (() => {
   const EGG2 = ["...kkkk...", "..kwhwwk..", ".kwhhwwwk.", ".kwhwwwwk.", "kwwwwwwwwk", "kwwwwwwwsk", "kwwwwwwwsk", "kwwwwwwssk", "kwwwwwsssk", ".kwwwssssk", "..kkkkkkk."];
   const EGG2_PAL = { k: K, w: "#fbf1dc", h: "#ffffff", s: "#e2d3b1" };
   const fineEgg = (x, y) => EGG2.map((row, j) => [...row].map((ch, i) => ch === "." ? "" : r(x + i / 2, y + j / 2, 0.5, 0.5, EGG2_PAL[ch])).join("")).join("");
-  function birdSvg(kind, mood, eggs, helpers = 0, bare = false) {
+  function birdSvg(kind, mood, eggs, helpers = 0, bare = false, signs = true) {
     const S = SPECIES[kind] ?? SPECIES.chicken;
     const happy = mood === "egg" || mood === "done" || mood === "onit" || mood === "hum" || mood === "stretch";
     const sleepy = mood === "asleep" || mood === "wait";
@@ -447,7 +501,8 @@ var PerchBirds = (() => {
     const tap = mood === "waiting" || mood === "pace";
     let legs = cells(S, S.legY, 20, (x) => !(tuck || tap) || x < 8);
     if (tuck) legs += r(9, S.legY - 1, 2, 1, S.pal[(S.grid[19] ?? "").replace(/\./g, "")[0] ?? "k"] ?? EYE);
-    if (tap) legs += `<g>${cells(S, S.legY, 20, (x) => x >= 8)}${move("0 0;0 -1;0 0;0 0", mood === "pace" ? "0.4s" : "0.8s")}</g>`;
+    if (tap && mood === "pace") legs += `<g>${cells(S, S.legY, 20, (x) => x >= 8)}${move("0 0;0 -1;0 0;0 0", "0.4s")}</g>`;
+    else if (tap) legs += `<g>${cells(S, S.legY, 20, (x) => x >= 8)}${steps([0], [0, -1, 0, -1, 0, 0, 0, 0])}</g>`;
     let body = cells(S, 0, S.legY, () => true);
     if (happy) body += eyes(S, "happy", hi);
     else if (sleepy) body += eyes(S, "closed", hi) + (mood === "wait" ? `<g opacity="0">${eyes(S, "open", 0)}${fade("0;0;0;0;0;0;1;0", "4s")}</g>` : "");
@@ -475,24 +530,45 @@ var PerchBirds = (() => {
       const out = [[-1, 0], [-2, -1], [-2, 0], [-3, -1], [-3, -2]].map(([x = 0, y = 0]) => r(x, wy + y, 1, 1, c) + r(15 - x, wy + y, 1, 1, c)).join("") + r(-4, wy - 2, 1, 1, K) + r(19, wy - 2, 1, 1, K);
       body += `<g opacity="0">${out}${fade("0;1;1;0", "2s")}</g>`;
     }
-    const bob = mood === "peck" ? move("0 0;0 2;0 0;0 2;0 0;0 0;0 0;0 0", "1.6s") : mood === "pace" ? move("0 0;0 1", "0.4s") : mood === "catch" ? move("0 0;0 0;0 0;0 0;0 0;0 0;0 1;0 0", "1.4s") : mood === "working" ? move("0 0;0 1;0 0;0 0", "0.6s") : mood === "thinking" ? move("0 0;0 0;0 1;0 1", "1.6s") : mood === "asleep" ? move("0 0;0 1", "2.4s") : mood === "egg" ? move("0 1;0 0;0 0;0 0;0 0;0 0", "1.8s") : "";
+    const m = MOTION[mood] ?? {};
+    const bob = m.bob ? steps([0], m.bob) : mood === "pace" ? move("0 0;0 1", "0.4s") : "";
     const walk = eggs > 0 ? "0 0;1 0;2 0;3 0;4 0;3 0;2 0;1 0" : "0 0;3 0;6 0;9 0;12 0;15 0;18 0;21 0;24 0;27 0;24 0;21 0;18 0;15 0;12 0;9 0;6 0;3 0";
-    const hop = mood === "pace" ? move(walk, eggs > 0 ? "2.4s" : "5.4s") : mood === "stretch" ? move("0 0;0 -1;0 -1;0 0", "2s") : mood === "hum" ? move("0 0;1 0;0 0;-1 0", "1.2s") : mood === "needs" ? move("0 0;0 -1", "0.3s") : mood === "onit" ? move("0 0;0 -2;0 0;0 0", "0.5s") : mood === "done" ? move("0 0;0 -1;0 0;0 0", "0.6s") : mood === "failed" ? move("0 0;-1 0;0 0;1 0", "0.4s") : mood === "wait" ? move("0 0;0 0;1 0;1 0", "2.4s") : "";
+    const hop = mood === "pace" ? move(walk, eggs > 0 ? "2.4s" : "5.4s") : mood === "wait" ? move("0 0;0 0;1 0;1 0", "2.4s") : m.x || m.y ? steps(m.x ?? [0], m.y ?? [0]) : "";
+    // Things in front of the bird and on the perch move with the scene; signs float over its head and go where it goes.
     let fx = "";
+    let over = "";
+    const T = topRow(S);
     if (mood === "working") {
       fx += r(OX + 2, 21, 12, 6, "#8b93a1") + r(OX + 3, 22, 10, 4, "#d5dae2") + r(OX + 7, 23, 2, 2, "#f2b630") + `<g>${r(OX + 7, 23, 2, 2, "#ffffff")}${fade("0;1", "0.9s")}</g>` + r(OX + 1, 27, 14, 1, "#6d7584");
-      fx += `<g>${r(OX, 20, 1, 1, "#f2b630")}${fade("1;0", "0.5s")}</g><g opacity="0">${r(OX + 15, 20, 1, 1, "#f2b630")}${fade("0;1", "0.5s")}</g>`;
+      // A spark off the keys at every nod, left then right.
+      fx += `<g opacity="0">${sign(SIGNS.spark, OX - 1, 19, "#ffd23f")}${shown([0, 1, 0, 0, 0, 0, 0, 0])}</g>`;
+      fx += `<g opacity="0">${sign(SIGNS.spark, OX + 14, 19, "#ffd23f")}${shown([0, 0, 0, 1, 0, 0, 0, 0])}</g>`;
     }
-    if (mood === "thinking") fx += [0, 1, 2].map((i) => `<g opacity="0">${r(18 + i * 3, 5 - i, 2, 2, GREY)}${fade(["0;1;1;1", "0;0;1;1", "0;0;0;1"][i] ?? "0;1", "1.6s")}</g>`).join("");
-    if (mood === "needs") fx += `<g>${r(22, 0, 2, 5, "#e8922a")}${r(22, 6, 2, 2, "#e8922a")}${fade("1;1;1;0", "0.8s")}</g>`;
-    if (mood === "wait") fx += `<g>${r(OX + 13, OY + 3, 1, 2, "#4f9fe0")}${move("0 0;0 1;0 2;0 3;0 4;0 5", "1.5s")}</g>`;
-    if (mood === "asleep") fx += `<g>${glyph(["###", ".#.", "###"], 19, 4, GREY)}${move("0 0;1 -1;2 -2;2 -2", "2.4s")}${fade("1;1;1;0", "2.4s")}</g>`;
-    if (mood === "done") fx += `<g>${glyph(["..#", "..#", "###", "###"], 21, 4, "#e8922a")}${move("0 0;0 -1;0 -2;0 -3", "1.2s")}${fade("1;1;1;0", "1.2s")}</g>`;
-    if (mood === "hum") {
-      fx += `<g>${glyph(["..#", "..#", "###", "###"], 21, 5, "#e8922a")}${move("0 0;0 -1;0 -2;0 -3", "1.2s")}${fade("1;1;1;0", "1.2s")}</g>`;
-      fx += `<g opacity="0">${glyph([".##", ".#.", "##.", "##."], 1, 6, "#d96a8c")}${move("0 0;0 -1;0 -2;0 -3", "1.2s")}${fade("0;0;1;1", "1.2s")}</g>`;
+    if (signs && mood === "thinking") {
+      // A thought rises from its head: a dot, a bigger dot, then a cloud that fills with dots.
+      const cycle = 18;
+      const from = (a, b = cycle) => Array.from({ length: cycle }, (_, i) => i >= a && i < b);
+      over += `<g opacity="0">${sign(["#"], 12, T - 2, "#ffffff")}${shown(from(0))}</g>`;
+      over += `<g opacity="0">${sign(["##", "##"], 13, T - 6, "#ffffff")}${shown(from(3))}</g>`;
+      over += `<g opacity="0">${sign(SIGNS.cloud, 4, T - 11, "#ffffff")}${shown(from(6))}</g>`;
+      [0, 1, 2].forEach((k) => (over += `<g opacity="0">${r(6 + k * 2, T - 10 + 1, 1, 1, K)}${shown(from(8 + k * 2))}</g>`));
     }
-    if (mood === "peck") fx += `<g>${r(OX + 4, 27, 1, 1, "#b98a4e")}${r(OX + 10, 27, 1, 1, "#b98a4e")}${fade("1;1;1;0", "1.6s")}</g>` + r(OX + 7, 27, 1, 1, "#b98a4e");
+    if (signs && mood === "needs") over += `<g>${sign(SIGNS.bang, 14, T - 9, "#ff9a3c")}${shown([1, 1, 1, 1, 0, 0])}</g>`;
+    if (signs && mood === "asleep") {
+      // One Z at a time drifts up and away from its head.
+      const path = [[0, 0], [0, 0], [0, 0], [1, -1], [1, -1], [1, -1], [1, -2], [1, -2], [1, -2], [2, -3], [2, -3], [2, -3]];
+      over += `<g>${sign(SIGNS.z, 11, T - 7, "#9cc9ff")}${move(path.map(([x, y]) => `${x} ${y}`).join(";"), `${(path.length * TICK).toFixed(3)}s`)}${shown(path.map((_, i) => i < path.length - 1))}</g>`;
+    }
+    if (signs && (mood === "hum" || mood === "done")) {
+      const path = [[0, 0], [0, 0], [0, -1], [0, -1], [0, -2], [0, -2], [0, -3], [0, -3]];
+      over += `<g>${sign(SIGNS.note, 12, T - 6, "#ffb347")}${move(path.map(([x, y]) => `${x} ${y}`).join(";"), `${(path.length * TICK).toFixed(3)}s`)}${shown(path.map((_, i) => i < path.length - 1))}</g>`;
+    }
+    if (mood === "wait") fx += `<g>${sign(["#", "#"], OX + 13, OY + 3, "#7cc4ff")}${move("0 0;0 1;0 2;0 3;0 4;0 5", "1.5s")}</g>`;
+    if (mood === "waiting") fx += `<g opacity="0">${r(OX + 13, 27, 1, 1, K)}${r(OX + 15, 26, 1, 1, K)}${shown([0, 0, 1, 0, 1, 0, 0, 0])}</g>`;
+    if (mood === "peck") {
+      fx += r(OX + 7, 27, 1, 1, "#b98a4e");
+      fx += `<g>${r(OX + 4, 27, 1, 1, "#b98a4e")}${r(OX + 10, 27, 1, 1, "#b98a4e")}${steps([0], [0, 0, -1, 0, 0, -1, 0, 0, 0, 0])}</g>`;
+    }
     if (mood === "catch") fx += `<g>${r(OX + 7, OY - 2, 2, 2, "#e8922a")}${move("0 0;0 -2;0 -4;0 -5;0 -4;0 -2;0 0;0 0", "1.4s")}</g>`;
     if (mood === "failed") fx += glyph(["..#..", ".###.", "#####"], 0, 25, "#6b4a2b") + r(2, 26, 1, 1, "#8d6a45");
     const kids = Math.min(Math.max(helpers, 0), 2);
@@ -515,7 +591,7 @@ var PerchBirds = (() => {
       const at = ["1;0;0;0;0;0", "0;0;1;0;0;0", "0;0;0;0;1;0"];
       body += S.twinkle.map(([x = 0, y = 0], i) => `<g opacity="0">${r(x / 2, y / 2, 0.5, 0.5, "#ffffff")}${fade(at[i % 3] ?? "1;0", beat)}</g>`).join("");
     }
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SVG_W} ${SVG_H}" shape-rendering="crispEdges">` + (bare ? "" : `<rect width="${SVG_W}" height="${SVG_H}" rx="3" fill="#cfe6f5"/>${r(0, 28, SVG_W, 1, "#6b4f33")}`) + `<g>${hop}<g transform="translate(${OX} ${OY})">${legs}<g>${bob}${body}</g></g></g>${fx}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SVG_W} ${SVG_H}" shape-rendering="crispEdges">` + (bare ? "" : `<rect width="${SVG_W}" height="${SVG_H}" rx="3" fill="#cfe6f5"/>${r(0, 28, SVG_W, 1, "#6b4f33")}`) + `<g>${hop}<g transform="translate(${OX} ${OY})">${legs}<g>${bob}${body}</g>${over}</g></g>${fx}</svg>`;
   }
   return __toCommonJS(birds_exports);
 })();

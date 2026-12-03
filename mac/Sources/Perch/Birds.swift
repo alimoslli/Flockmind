@@ -93,6 +93,59 @@ let allSpecies: [String: Species] = {
 
 func species(_ kind: String) -> Species? { allSpecies[kind] ?? allSpecies["chicken"] }
 
+/// How a bird moves in each mood, one step a tick (about six a second), in cells: the whole bird (`x`, `y`; up is
+/// negative) and how far its body sinks over its feet (`bob`). Big enough to see on the deck, where a cell is two
+/// points: a hop is two cells, with a crouch before it. Kept the same as MOTION in birds.js.
+func birdMotion(_ mood: Mood, tick: Int) -> (x: Int, y: Int, bob: Int) {
+    let t = max(tick, 0)
+    func at(_ steps: [Int]) -> Int { steps[t % steps.count] }
+    switch mood {
+    case .onIt: return (0, at([0, -2, -2, 0]), at([1, 0, 0, 0]))
+    case .needsYou: return (0, at([0, -1, -2, -2, -1, 0]), at([1, 0, 0, 0, 0, 0]))
+    case .done: return (0, at([0, -2, -2, 0, 0, 0]), at([1, 0, 0, 1, 0, 0]))
+    case .failed: return (at([0, -1, 0, 1]), 0, 0)
+    case .hum: return (at([0, 1, 2, 1, 0, -1, -2, -1]), 0, 0)
+    case .stretch: return (0, [0, -1, -1, 0][(t / 3) % 4], 0)
+    case .waiting: return (at([0, -1, 0, -1, 0, 0, 0, 0]), 0, 0)
+    case .working: return (0, 0, at([0, 1, 0, 1, 0, 0, 0, 0]))
+    case .thinking: return (0, 0, (t / 6) % 2)
+    case .asleep: return (0, 0, (t / 8) % 2)
+    case .egg: return (0, 0, t % 12 == 0 ? 1 : 0)
+    case .peck: return (0, 0, at([0, 2, 2, 0, 2, 2, 0, 0, 0, 0]))
+    case .playCatch: return (0, 0, t % 9 == 7 ? 1 : 0)
+    default: return (0, 0, 0)
+    }
+}
+
+/// The top row of a bird's drawing, so signs float just over its head.
+func birdTop(_ s: Species) -> Int {
+    if let fine = s.fine, let row = fine.firstIndex(where: { $0.contains { $0 != "." } }) { return row / 2 }
+    return max(0, s.grid.firstIndex(where: { $0.contains { $0 != "." } }) ?? 0)
+}
+
+// Signs over a bird, as in birds.js: a thought cloud, a Z, a note, a "!" and a spark.
+private let signCloud = [".#######.", "#########", "#########", ".#######."]
+private let signZ = ["#####", "...#.", "..#..", ".#...", "#####"]
+private let signNote = ["..#", "..#", "###", "###"]
+private let signBang = ["##", "##", "##", "##", "##", "..", "##", "##"]
+private let signSpark = [".#.", "###", ".#."]
+
+/// A sign over a bird: "#" in its colour with ink around it, so it shows on any desktop, light or dark. A solid sign
+/// gets a rounded outline; an open one (a Z, a note, a spark) sits on a little ink tile, so its shape still reads on a
+/// light desktop. Drawn the right way round even when the bird faces the other way.
+private func drawSign(_ p: Painter, _ rows: [String], x: Int, y: Int, _ fill: NSColor, open: Bool = false, mirrored: Bool) {
+    let grid = rows.map { mirrored ? Array($0.reversed()) : Array($0) }
+    let width = grid.map { $0.count }.max() ?? 0
+    func at(_ i: Int, _ j: Int) -> Bool { j >= 0 && j < grid.count && i >= 0 && i < grid[j].count && grid[j][i] == "#" }
+    for j in -1...grid.count {
+        for i in -1...width {
+            if at(i, j) { p.cell(x + i, y + j, 1, 1, fill) }
+            else if at(i - 1, j) || at(i + 1, j) || at(i, j - 1) || at(i, j + 1) { p.cell(x + i, y + j, 1, 1, outlineColor) }
+            else if open && (at(i - 1, j - 1) || at(i + 1, j - 1) || at(i - 1, j + 1) || at(i + 1, j + 1)) { p.cell(x + i, y + j, 1, 1, outlineColor) }
+        }
+    }
+}
+
 // The little scene the bird lives in, in cells: the bird on the left, helpers and eggs to its right.
 let sceneWidth = 100
 let sceneHeight = 30
@@ -269,7 +322,8 @@ private func drawWings(_ p: Painter, _ s: Species, up: Bool) {
 /// The bird in its scene. `tick` moves on about seven times a second.
 /// `eggs` are finished tasks (up to four drawn). `helpers` are side jobs out right now, each a small copy of the bird.
 /// `friends` are other chats shown beside it on the branch; the first `needy` of them need you and wave a flag.
-func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: Int, eggs: Int, helpers: Int, friends: [String] = [], needy: Int = 0) {
+/// `signs` (a thought, a Z, a note over its head) are left out while the bird holds up a label there.
+func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: Int, eggs: Int, helpers: Int, friends: [String] = [], needy: Int = 0, signs: Bool = true) {
     guard let s = species(kind) else { return }
     // Knocked out: the whole bird turned over, so it lies on its back on the perch with its feet in the air.
     let out = mood == .knockedOut
@@ -280,26 +334,14 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
     }
     defer { if out { ctx.restoreGState() } }
     let scene = Painter(ctx: ctx, unit: unit)
-    let grey = hexColor("#7d8797")
     let orange = hexColor("#e8922a")
 
-    // How the whole bird moves, and how its body bobs over its feet.
-    var hopX = 0, hopY = 0, bob = 0
-    switch mood {
-    case .onIt: hopY = [0, -2, 0, 0][tick % 4]
-    case .needsYou: hopY = tick % 2 == 0 ? 0 : -1
-    case .done: hopY = [0, -1, 0, 0][tick % 4]
-    case .failed: hopX = [0, -1, 0, 1][tick % 4]
-    case .hum: hopX = [0, 1, 0, -1][(tick / 2) % 4]
-    case .stretch: hopY = [0, -1, -1, 0][(tick / 3) % 4]
-    case .working: bob = tick % 4 == 1 ? 1 : 0
-    case .thinking: bob = (tick / 5) % 2
-    case .asleep: bob = (tick / 8) % 2
-    case .egg: bob = tick % 12 == 0 ? 1 : 0
-    case .peck: bob = [0, 2, 0, 2, 0, 0, 0, 0][(tick / 1) % 8]
-    case .playCatch: bob = tick % 9 == 7 ? 1 : 0
-    default: break
-    }
+    // How the whole bird moves, and how its body bobs over its feet (the same steps as the web drawing).
+    let t = max(tick, 0)
+    let motion = birdMotion(mood, tick: t)
+    let hopX = motion.x, hopY = motion.y, bob = motion.bob
+    // The deck mirrors the whole scene when the home is on the left; signs are turned back so they still read.
+    let mirrored = ctx.ctm.a < 0
 
     let bird = scene.moved(CGFloat(birdX + hopX), CGFloat(birdY + hopY))
     let tapping = mood == .waiting
@@ -307,13 +349,13 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
     drawBody(bird, s, rows: s.legY..<20, skipRightLeg: tapping || tucked)
     if tapping, s.fine != nil {
         // The right foot taps, lifted from the finer drawing.
-        let lifted = bird.moved(0, tick % 5 == 1 ? -1 : 0)
+        let lifted = bird.moved(0, CGFloat([0, -1, 0, -1, 0, 0, 0, 0][t % 8]))
         let grid = fineGrid(s)
         for y in (s.legY * 2)..<grid.count {
             for x in 16..<min(32, grid[y].count) { if let color = grid[y][x] { lifted.dot(CGFloat(x) / 2, CGFloat(y) / 2, 0.5, 0.5, color) } }
         }
     } else if tapping {
-        let lifted = bird.moved(0, tick % 5 == 1 ? -1 : 0)
+        let lifted = bird.moved(0, CGFloat([0, -1, 0, -1, 0, 0, 0, 0][t % 8]))
         for y in s.legY..<20 where y < s.grid.count {
             for (x, ch) in s.grid[y].enumerated() where ch != "." && x >= 8 { lifted.cell(x, y, 1, 1, s.palette[ch] ?? inkColor) }
         }
@@ -369,44 +411,62 @@ func drawScene(_ ctx: CGContext, unit: CGFloat, kind: String, mood: Mood, tick: 
         }
     }
 
-    // Small things around the bird.
+    // Small things in front of the bird and on the perch (the same as the web drawing).
     switch mood {
     case .working:
         scene.cell(birdX + 2, 21, 12, 6, hexColor("#8b93a1"))
         scene.cell(birdX + 3, 22, 10, 4, hexColor("#d5dae2"))
-        scene.cell(birdX + 7, 23, 2, 2, tick % 6 < 3 ? hexColor("#f2b630") : .white)
+        scene.cell(birdX + 7, 23, 2, 2, t % 6 < 3 ? hexColor("#f2b630") : .white)
         scene.cell(birdX + 1, 27, 14, 1, hexColor("#6d7584"))
-    case .thinking:
-        let dots = (tick / 3) % 4
-        for i in 0..<dots { scene.cell(22 + i * 3, 9 - i, 2, 2, grey) }
-    case .needsYou:
-        if tick % 6 < 4 {
-            scene.cell(24, 1, 2, 5, orange)
-            scene.cell(24, 7, 2, 2, orange)
-        }
+        // A spark off the keys at every nod, left then right.
+        if t % 8 == 1 { drawSign(scene, signSpark, x: birdX - 1, y: 19, hexColor("#ffd23f"), open: true, mirrored: mirrored) }
+        if t % 8 == 3 { drawSign(scene, signSpark, x: birdX + 14, y: 19, hexColor("#ffd23f"), open: true, mirrored: mirrored) }
     case .longWait:
-        scene.cell(birdX + 13, birdY + 3 + (tick % 6), 1, 2, hexColor("#4f9fe0"))
-    case .asleep:
-        let drift = (tick / 4) % 4
-        if drift < 3 {
-            let z = scene.moved(CGFloat(22 + drift), CGFloat(6 - drift))
-            z.cell(0, 0, 3, 1, grey); z.cell(1, 1, 1, 1, grey); z.cell(0, 2, 3, 1, grey)
-        }
-    case .hum, .done:
-        let rise = (tick / 2) % 4
-        if rise < 3 {
-            let note = scene.moved(22, CGFloat(6 - rise))
-            note.cell(2, 0, 1, 2, orange); note.cell(0, 2, 3, 2, orange)
+        drawSign(scene, ["#", "#"], x: birdX + 13, y: birdY + 3 + (t * 2 / 3) % 6, hexColor("#7cc4ff"), mirrored: mirrored)
+    case .waiting:
+        // Where its foot taps the perch.
+        if t % 8 == 2 || t % 8 == 4 {
+            scene.cell(birdX + 13, 27, 1, 1, outlineColor)
+            scene.cell(birdX + 15, 26, 1, 1, outlineColor)
         }
     case .peck:
-        scene.cell(birdX + 4, 27, 1, 1, hexColor("#b98a4e"))
-        scene.cell(birdX + 10, 27, 1, 1, hexColor("#b98a4e"))
+        let crumb = hexColor("#b98a4e"), jump = [0, 0, -1, 0, 0, -1, 0, 0, 0, 0][t % 10]
+        scene.cell(birdX + 7, 27, 1, 1, crumb)
+        scene.cell(birdX + 4, 27 + jump, 1, 1, crumb)
+        scene.cell(birdX + 10, 27 + jump, 1, 1, crumb)
     case .playCatch:
-        let height = [0, 2, 4, 5, 4, 2, 0, 0, 0][tick % 9]
+        let height = [0, 2, 4, 5, 4, 2, 0, 0, 0][t % 9]
         scene.cell(birdX + 7, birdY - 2 - height, 2, 2, orange)
     case .failed:
         scene.cell(2, 25, 1, 1, hexColor("#6b4a2b")); scene.cell(1, 26, 3, 1, hexColor("#6b4a2b")); scene.cell(0, 27, 5, 1, hexColor("#6b4a2b"))
     default: break
+    }
+
+    // Signs over its head, which go where it goes: a thought, a Z, a note, a "!".
+    if signs {
+        let top = birdTop(s)
+        switch mood {
+        case .thinking:
+            // A thought rises from its head: a dot, a bigger dot, then a cloud that fills with dots.
+            let phase = t % 18
+            drawSign(bird, ["#"], x: 12, y: top - 2, .white, mirrored: mirrored)
+            if phase >= 3 { drawSign(bird, ["##", "##"], x: 13, y: top - 6, .white, mirrored: mirrored) }
+            if phase >= 6 {
+                drawSign(bird, signCloud, x: 4, y: top - 11, .white, mirrored: mirrored)
+                for k in 0..<3 where phase >= 8 + k * 2 { bird.cell(mirrored ? 10 - k * 2 : 6 + k * 2, top - 9, 1, 1, outlineColor) }
+            }
+        case .asleep:
+            // One Z at a time drifts up and away from its head.
+            let path = [(0, 0), (0, 0), (0, 0), (1, -1), (1, -1), (1, -1), (1, -2), (1, -2), (1, -2), (2, -3), (2, -3), (2, -3)]
+            let i = t % path.count
+            if i < path.count - 1 { drawSign(bird, signZ, x: 11 + path[i].0, y: top - 7 + path[i].1, hexColor("#9cc9ff"), open: true, mirrored: mirrored) }
+        case .hum, .done:
+            let i = t % 8
+            if i < 7 { drawSign(bird, signNote, x: 12, y: top - 6 - i / 2, hexColor("#ffb347"), open: true, mirrored: mirrored) }
+        case .needsYou:
+            if t % 6 < 4 { drawSign(bird, signBang, x: 14, y: top - 9, hexColor("#ff9a3c"), mirrored: mirrored) }
+        default: break
+        }
     }
 
     // Helpers out on a side job: each one a small copy of this bird (up to four).
