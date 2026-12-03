@@ -194,12 +194,19 @@ final class HomeView: NSView {
     /// The perch as drawn: your length while anyone sits on it; with nobody at all it slides back to a short stub.
     private var shownLength: CGFloat = 240
     private var tipX: CGFloat { left ? houseRect.maxX + shownLength : houseRect.minX - shownLength }
-    private var room: CGFloat { (perchLength - 14) / CGFloat(max(1, perched.count)) }
+    /// The bird of the chat you're in has your attention: it sits first, next to the house, half again as big, and
+    /// takes half again the room.
+    private func weight(_ slot: Int) -> CGFloat { perched.indices.contains(slot) && perched[slot].isYou ? 1.5 : 1 }
+    private var room: CGFloat { (perchLength - 14) / max(1, perched.indices.reduce(CGFloat(0)) { $0 + weight($1) }) }
     private func birdRect(_ slot: Int) -> CGRect {
-        let offset = 4 + room * (CGFloat(slot) + 0.5)
+        let before = (0..<max(0, slot)).reduce(CGFloat(0)) { $0 + weight($1) }
+        let offset = 4 + room * (before + weight(slot) / 2)
         let center = left ? houseRect.maxX + offset : houseRect.minX - offset
-        return CGRect(x: (center - 16).rounded(), y: perchY - 40 + 1, width: 32, height: 40)
+        let unit = birdUnit(slot)
+        return CGRect(x: (center - 8 * unit).rounded(), y: perchY - 20 * unit + 1, width: 16 * unit, height: 20 * unit)
     }
+    /// Pixels per dot: 3 for the bird of the chat you're in (still crisp), 2 for everyone else.
+    private func birdUnit(_ slot: Int) -> CGFloat { weight(slot) > 1 ? 3 : 2 }
     /// Where a bird on the perch is, in this view.
     func birdCenter(_ id: String) -> CGPoint? {
         guard let i = perched.firstIndex(where: { $0.id == id }) else { return nil }
@@ -244,7 +251,7 @@ final class HomeView: NSView {
         for (i, bird) in perched.enumerated() where !away.contains(bird.id) && !hidden.contains(bird.id) {
             let r = birdRect(i)
             let mood: Mood = (hopUntil[bird.id] ?? .distantPast) > now ? .done : bird.mood
-            drawBird(ctx, kind: bird.kind, mood: mood, tick: tick + i * 3, x: r.minX, y: r.minY, unit: 2, flip: left)
+            drawBird(ctx, kind: bird.kind, mood: mood, tick: tick + i * 3, x: r.minX, y: r.minY, unit: birdUnit(i), flip: left)
             // Bird Choir: a little note floats up from a bird that just chirped.
             if let until = noteUntil[bird.id], until > now {
                 let k = CGFloat(1 - until.timeIntervalSince(now) / 0.9)
@@ -260,7 +267,7 @@ final class HomeView: NSView {
             }
             // Its helpers sit beside it on the perch, on the side away from the house: as many as fit, then "+N".
             if bird.helpers > 0 {
-                let fit = max(0, min(4, Int((room - 34) / 17)))
+                let fit = max(0, min(4, Int((room * weight(i) - r.width - 2) / 17)))
                 let drawn = min(bird.helpers, fit)
                 for k in 0..<drawn {
                     let cx = left ? r.maxX + 1 + CGFloat(k) * 17 : r.minX - 17 - CGFloat(k) * 17
@@ -876,6 +883,8 @@ final class Stage {
         home.state = state
         self.you = you
         self.needy = needy
+        // A bird on the perch that starts needing you jumps off from its own spot, so you see which one it is.
+        for bird in needy where flyers[bird.id] == nil { if let feet = home.birdFeet(bird.id) { jumpFrom[bird.id] = onScreen(feet) } }
         layoutPerch()
         var wanted = Set(needy.map { $0.id })
         if let you = you, !youIsPerched { wanted.insert(you.id) }
@@ -902,7 +911,7 @@ final class Stage {
     private var lap: Lap?
     private var nextLap = Date().addingTimeInterval(8)
 
-    /// In "Takes laps" between laps, and always in "Stays home", the bird of your chat sits on the perch.
+    /// In "Takes laps" between laps, and always in "Stays home", the bird of your chat sits on the perch: first, and bigger.
     private var youIsPerched: Bool {
         guard let you = you, !you.needs else { return false }
         return mode == .home || (mode == .fly && lap == nil)
@@ -910,8 +919,8 @@ final class Stage {
 
     private func layoutPerch() {
         var list = basePerched
-        // Your chat's bird sits at the open end of the perch, away from the house, with its name showing.
-        if youIsPerched, var you = you, !list.contains(where: { $0.id == you.id }) { you.isYou = true; list.append(you) }
+        // Your chat's bird comes first: next to the house, bigger than the rest, with its name showing.
+        if youIsPerched, var you = you, !list.contains(where: { $0.id == you.id }) { you.isYou = true; list.insert(you, at: 0) }
         home.perched = list
     }
 
@@ -966,8 +975,8 @@ final class Stage {
             self.flyers[id]?.at = point
             self.onDropped?(point)
         }
-        // A new bird starts at the home's door, so it comes from the house.
-        let start = homeDoorOnScreen()
+        // A new bird starts at the home's door, so it comes from the house; one that was on the perch jumps off from there.
+        let start = jumpFrom.removeValue(forKey: bird.id) ?? homeDoorOnScreen()
         flyers[bird.id] = (panel, view, start)
         place(id)
         if !hidden {
@@ -989,6 +998,8 @@ final class Stage {
 
     // ---- An answered bird flies back: to its spot on the perch when it has one, else in at the door ----
     private var homing: [String: (panel: NSPanel, view: FlyerView, at: CGPoint, start: Date)] = [:]
+    /// Where a bird that just started needing you was sitting on the perch, for its jump.
+    private var jumpFrom: [String: CGPoint] = [:]
 
     private func sendHome(_ id: String, _ f: (panel: NSPanel, view: FlyerView, at: CGPoint)) {
         var bird = f.view.bird

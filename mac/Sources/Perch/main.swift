@@ -74,6 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastEggs: [String: Int] = [:]
     private var lastStates: [String: AgentState] = [:]
     private var startedAt: [String: Date] = [:]
+    /// When each bird sat down on the perch, so it keeps its spot.
+    private var onPerchSince: [String: Date] = [:]
     /// What each chat was last working on, so a finished task can be named.
     private var lastTask: [String: String] = [:]
     /// A "needs you" you have already looked at (you opened its chat or tapped its bird), by report and its time.
@@ -624,11 +626,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let all = live
         let you = youAgent
         let needy = all.filter { $0.state == .needsYou }
-        let resting = all.filter { agent in
+        let deck = all.filter { agent in
             guard agent.id != you?.id, agent.state != .needsYou else { return false }
             return agent.state == .working || agent.state == .thinking || agent.state == .limited || (agent.state == .finished && !agent.answered && now.timeIntervalSince(agent.lastActive) < 20)
         }
-        let fits = max(1, Int((stage.home.perchLength - 14) / 50))
+        // Each bird keeps its spot: the order they came onto the perch. A newcomer joins at the end, so nobody shuffles.
+        for agent in deck where onPerchSince[agent.id] == nil { onPerchSince[agent.id] = now }
+        let onPerch = Set(deck.map { $0.id })
+        onPerchSince = onPerchSince.filter { onPerch.contains($0.key) }
+        let since: (Agent) -> Date = { self.onPerchSince[$0.id] ?? now }
+        // When more are working than fit, who gets a seat goes by what matters most now: one that just finished and has
+        // its outcome to tell you, then the ones working, then any out of juice. The rest are "+N".
+        let seat: (Agent) -> Int = { $0.state == .finished ? 0 : $0.state == .limited ? 2 : 1 }
+        // The bird of the chat you're in sits first on the perch (when it stays home or takes laps), and takes half again the room.
+        let youSits = you.map { $0.state != .needsYou } == true && (stage.mode == .home || stage.mode == .fly)
+        let slots = (stage.home.perchLength - 14) / 50 - (youSits ? 1.5 : 0)
+        let fits = max(youSits ? 0 : 1, Int(slots))
+        let seated = Set(deck.sorted { (seat($0), since($0), $0.id) < (seat($1), since($1), $1.id) }.prefix(fits).map { $0.id })
+        let resting = deck.filter { seated.contains($0.id) }.sorted { (since($0), $0.id) < (since($1), $1.id) } + deck.filter { !seated.contains($0.id) }
         stage.chatWindow = open.first(where: { $0.isFront && $0.key == frontKey })?.windowFrame
         let working = all.contains { $0.state == .working || $0.state == .thinking }
         // The perch: working agents first, with their helpers. Sleeping agents only fill the room that's left, up to
@@ -646,7 +661,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 .map { agent -> StageBird in var bird = stageBird(agent); bird.mood = .asleep; bird.line = ""; bird.helpers = 0; return bird }
             sitting += dozers
         }
-        stage.show(perched: sitting, extra: max(0, resting.count - fits),
+        stage.show(perched: sitting, extra: max(0, deck.count - fits),
                    you: you.flatMap { agent -> StageBird? in
                        guard agent.state != .needsYou else { return nil }
                        var bird = stageBird(agent)
