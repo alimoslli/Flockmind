@@ -40,7 +40,7 @@ enum LocalReports {
         let number: (Any?) -> Double = { ($0 as? NSNumber)?.doubleValue ?? 0 }
         let text: (String, Int) -> String = { key, max in String((row[key] as? String ?? "").prefix(max)) }
         return Report(
-            id: id, app: text("app", 40), host: text("host", 40), isCloud: false, project: text("project", 60), title: text("title", 60),
+            id: id, app: text("app", 40), host: text("host", 40), isCloud: false, project: Report.shown(project: text("project", 60)), title: text("title", 60),
             task: text("task", 80), jobs: (row["jobs"] as? [String] ?? []).prefix(3).map { String($0.prefix(60)) },
             state: state, line: text("line", 100), eggs: Int(number(row["eggs"])), total: Int(number(row["total"])),
             helpers: Int(number(row["helpers"])), finished: row["finished"] as? [String], summary: row["summary"] as? String,

@@ -150,7 +150,7 @@ final class ReportReader {
                         id: id,
                         app: row["app"] as? String,
                         isCloud: (row["where"] as? String) == "cloud",
-                        project: row["project"] as? String ?? "",
+                        project: Report.shown(project: row["project"] as? String ?? ""),
                         title: row["title"] as? String ?? "",
                         task: row["task"] as? String ?? "",
                         jobs: row["jobs"] as? [String] ?? [],
@@ -187,5 +187,13 @@ final class ReportReader {
                 done(reports)
             }
         }.resume()
+    }
+}
+
+extension Report {
+    /// A folder still named after the app's old name ("perch", its repository before the rename) reads as Flockmind,
+    /// so a bird that has only its folder for a name never says the old name. "LIfeFlow + perch" reads "LIfeFlow + Flockmind".
+    static func shown(project: String) -> String {
+        project.components(separatedBy: " + ").map { $0.lowercased() == "perch" ? "Flockmind" : $0 }.joined(separator: " + ")
     }
 }
