@@ -12,6 +12,10 @@ import { createInterface } from 'node:readline'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
+/** This plug-in's version, the same as .claude-plugin/plugin.json (a test checks). Reports on a Mac carry it, so
+ *  Flockmind can tell you when your plug-in is older than the app expects and show the line that updates it. */
+export const PLUGIN_VERSION = '0.5.0'
+
 const STEP_EVERY_MS = 15_000
 /** How often the chat's name is looked up again (a chat can be renamed). */
 const TITLE_EVERY_MS = 10 * 60_000
@@ -396,7 +400,7 @@ async function main() {
     resets: n.state === 'limit' ? n.resets ?? '' : '',
   }
   // On this Mac: straight into Perch's folder. Elsewhere (a cloud chat): to your relay.
-  if (local) { try { writeLocal(local, { ...body, host: hostApp(process.env) }) } catch {} return }
+  if (local) { try { writeLocal(local, { ...body, host: hostApp(process.env), plugin: PLUGIN_VERSION }) } catch {} return }
   // One more try after a moment when the relay is briefly busy or unreachable, so a "working" or "needs you" isn't lost.
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await fetch(`${base}/api/report`, {

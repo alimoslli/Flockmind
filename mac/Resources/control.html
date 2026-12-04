@@ -608,15 +608,17 @@ kbd.key { font: 600 12px var(--body); background: var(--bg); border: 1px solid v
   function drawNotes() {
     const st = S.settings, out = [];
     if (st.follow && !st.access && !S.welcome) out.push(`<div class="note warn"><p><b>Flockmind can't see which chat you're in.</b> ${esc(st.accessWhy || '')}</p><button type="button" class="btn" data-act="fixAccess">Fix it</button></div>`);
+    // Flockmind updates itself; its Claude Code plug-in doesn't, unless auto-update is on in Claude Code.
+    if (st.pluginBehind && !S.welcome) out.push(`<div class="note"><p><b>Your Claude Code plug-in has an update.</b> Paste one line into Terminal, then restart Claude Code.</p><button type="button" class="btn primary" data-connect="claudeUpdate">Copy the line</button></div>`);
     $('#notes').innerHTML = out.join('');
   }
 
   // ---- Your AI: which apps report to Flockmind ----
-  const PILL = { connected: ['ok', 'Connected'], ready: ['ok', 'Ready'], off: ['off', 'Not connected'], missing: ['', 'Not on this Mac'] };
+  const PILL = { connected: ['ok', 'Connected'], ready: ['ok', 'Ready'], update: ['off', 'Update ready'], off: ['off', 'Not connected'], missing: ['', 'Not on this Mac'] };
   function conns() {
     return `<div class="conns">${(S.connect || []).map(c => {
       const [cls, word] = PILL[c.status] || ['', c.status];
-      const act = c.action ? `<button type="button" class="btn${c.status === 'off' ? ' primary' : ''}" data-connect="${esc(c.key)}">${esc(c.action)}</button>` : `<span class="pill ${cls}"><i></i>${word}</span>`;
+      const act = c.action ? `<button type="button" class="btn${c.status === 'off' || c.status === 'update' ? ' primary' : ''}" data-connect="${esc(c.key)}">${esc(c.action)}</button>` : `<span class="pill ${cls}"><i></i>${word}</span>`;
       return `<div class="conn"><div><b>${esc(c.name)}</b><span>${esc(c.note)}</span></div>${act}</div>`;
     }).join('')}</div>`;
   }

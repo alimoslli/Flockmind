@@ -1,7 +1,8 @@
 // Run with: node --test plugin/hooks/report.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clean, cloudId, next, projectName, resetsFrom, stepLine } from './report.mjs'
+import { readFileSync } from 'node:fs'
+import { PLUGIN_VERSION, clean, cloudId, next, projectName, resetsFrom, stepLine } from './report.mjs'
 
 test('a step line says the kind of work, never a file name, a path, a command or a message', () => {
   assert.equal(stepLine('Read', { file_path: '/Users/me/secret-project/src/auth.ts' }), 'Reading the code')
@@ -233,4 +234,10 @@ test('a chat with several repositories is named by its repositories, never by th
   assert.equal(projectName('/Users/me/notes', exists, () => ['a.md']), 'notes')
   assert.equal(projectName('/home/user', exists, () => ['LIfeFlow']), 'user')
   assert.equal(projectName(undefined), '')
+})
+
+test('a report carries the plug-in version from plugin.json, so Flockmind can tell when it is behind', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8'))
+  assert.equal(PLUGIN_VERSION, manifest.version)
+  assert.match(PLUGIN_VERSION, /^\d+\.\d+\.\d+$/)
 })

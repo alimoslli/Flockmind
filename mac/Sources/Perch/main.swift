@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var connectAt = Date.distantPast
     private var localNewest = Date.distantPast
     private var localCount = -1
+    /// Your Claude Code plug-in is older than the one this build expects (PluginCheck.swift).
+    private var pluginBehind = false
 
     // What Perch knows, from three places.
     /// Claude Code on this Mac, read from its own files.
@@ -191,9 +193,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let found = self.reader.read()
             // Agents on this Mac that report through their own hooks (Codex, Cursor, …).
             let local = LocalReports.read()
+            let behind = PluginCheck.behind(local.map { (app: $0.app, plugin: $0.plugin, at: $0.at) }, expected: PluginCheck.expected, installed: Connectors.claudePlugin)
             DispatchQueue.main.async {
                 self.isReading = false
                 self.agents = found
+                self.notePlugin(behind)
                 let newest = local.map { $0.at }.max() ?? .distantPast
                 if newest > self.localNewest || local.count != self.localCount {
                     self.localNewest = newest
@@ -675,6 +679,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.title = !needy.isEmpty ? " \(needy.count) need\(needy.count == 1 ? "s" : "") you" : (busy > 0 ? " \(busy)" : "")
     }
 
+    // ---- Your Claude Code plug-in ----
+    /// When the plug-in falls behind: Settings shows the line that updates it, and the home says so once per version.
+    private func notePlugin(_ behind: Bool) {
+        if behind != pluginBehind {
+            pluginBehind = behind
+            connectAt = .distantPast
+            pushCenter()
+        }
+        // The sign rolls down once for each new plug-in version, after the welcome.
+        let expected = PluginCheck.expected
+        guard behind, defaults.string(forKey: "pluginNudged") != expected, defaults.bool(forKey: "welcomeDone") else { return }
+        defaults.set(expected, forKey: "pluginNudged")
+        stage.home.notice = (who: "Claude Code", kind: "owl", words: "Your plug-in has an update. Open Flockmind to get it.", until: Date().addingTimeInterval(12))
+    }
+
     // ---- Your usage limit ----
     /// Warns once at 80% and once at 95% of a window (5-hour or weekly), and says when the limit is hit. The sign
     /// rolls down with it for a few seconds; the labels carry a small battery until the window resets.
@@ -841,7 +860,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !needy.isEmpty { summary.append("\(needy.count) need\(needy.count == 1 ? "s" : "") you") }
         summary.append("\(doneLog.count) done today")
         let eggsEver = defaults.integer(forKey: "eggsEver")
-        if Date().timeIntervalSince(connectAt) > 3 { connectCache = Connectors.status(); connectAt = Date() }
+        if Date().timeIntervalSince(connectAt) > 3 { connectCache = Connectors.status(pluginBehind: pluginBehind); connectAt = Date() }
         center.push([
             "welcome": !defaults.bool(forKey: "welcomeDone"),
             "play": ["murmurOut": stage.murmur.isOut, "bestToss": defaults.integer(forKey: "bestToss"), "bestStack": defaults.integer(forKey: "bestStack")] as [String: Any],
@@ -858,6 +877,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 "follow": watchScreen, "access": watcher.isAllowed, "accessWhy": accessReason(),
                 "size": stage.unit == 2 ? "small" : "normal", "shown": !stage.hidden,
                 "version": "Flockmind 1.1 (build \(updater.build))", "update": updater.status,
+                "pluginBehind": pluginBehind,
             ] as [String: Any],
             "birds": ["kinds": kindOrder.map { ["key": $0, "name": allSpecies[$0]?.name ?? $0, "rare": allSpecies[$0]?.rare ?? false] },
                       "eggsEver": eggsEver, "unlocked": phoenixUnlocked] as [String: Any],

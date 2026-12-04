@@ -32,6 +32,9 @@ sends anything to an agent.
 4. Click **Start**. Your birds' home appears on the edge of your screen.
 
 Flockmind keeps itself up to date. The version is in the menu under the little bird at the top of your screen.
+The Claude Code plug-in updates through Claude Code instead, so turn on its auto-update once: in Claude Code type
+`/plugin`, open **Marketplaces**, choose **perch** (Flockmind's old name) and turn auto-update on. Until you do,
+Flockmind tells you when the plug-in has an update and copies the one line that gets it.
 
 ## Connecting your AI
 

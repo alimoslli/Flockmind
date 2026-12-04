@@ -36,7 +36,7 @@ enum LocalReports {
     /// A report as written by a hook (the same fields the Perch service keeps).
     static func report(from row: [String: Any]) -> Report? {
         guard let id = row["id"] as? String, id.range(of: "^[A-Za-z0-9_:.-]{4,120}$", options: .regularExpression) != nil,
-              let state = row["state"] as? String, ["working", "needs", "done"].contains(state) else { return nil }
+              let state = row["state"] as? String, ["working", "needs", "done", "limit"].contains(state) else { return nil }
         let number: (Any?) -> Double = { ($0 as? NSNumber)?.doubleValue ?? 0 }
         let text: (String, Int) -> String = { key, max in String((row[key] as? String ?? "").prefix(max)) }
         return Report(
@@ -44,6 +44,8 @@ enum LocalReports {
             task: text("task", 80), jobs: (row["jobs"] as? [String] ?? []).prefix(3).map { String($0.prefix(60)) },
             state: state, line: text("line", 100), eggs: Int(number(row["eggs"])), total: Int(number(row["total"])),
             helpers: Int(number(row["helpers"])), finished: row["finished"] as? [String], summary: row["summary"] as? String,
+            resets: state == "limit" ? text("resets", 40) : nil,
+            plugin: (row["plugin"] as? String).map { String($0.prefix(20)) },
             since: Date(timeIntervalSince1970: number(row["since"]) / 1000), at: Date(timeIntervalSince1970: number(row["at"]) / 1000))
     }
 

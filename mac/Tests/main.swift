@@ -1,6 +1,6 @@
 import Foundation
 
-// Checks for Plain.swift, run by the build on a Mac: `swiftc Sources/Perch/Plain.swift Tests/main.swift`.
+// Checks for Plain.swift and PluginCheck.swift, run by the build on a Mac (build.sh).
 var failed = 0
 func expect(_ got: String, _ want: String, _ line: Int = #line) {
     if got == want { print("ok   \(want)") } else { failed += 1; print("FAIL line \(line): got \"\(got)\", want \"\(want)\"") }
@@ -27,5 +27,26 @@ let long = Plain.say("Investigate why the nightly scheduled report sometimes arr
 expect(String(long.count <= 40), "true")
 expect(String(long.hasSuffix(" ") || long.hasSuffix("in")), "false")
 
-print(failed == 0 ? "All plain-words checks pass." : "\(failed) plain-words checks failed.")
+// The plug-in update note (PluginCheck.swift).
+expect(String(PluginCheck.older("0.4.3", than: "0.5.0")), "true")
+expect(String(PluginCheck.older("0.5.0", than: "0.5.0")), "false")
+expect(String(PluginCheck.older("0.5", than: "0.5.0")), "false")
+expect(String(PluginCheck.older("0.10.0", than: "0.9.9")), "false")
+expect(String(PluginCheck.older("1.0.0", than: "0.9.9")), "false")
+expect(String(PluginCheck.older("0.5.0-beta", than: "0.6.0")), "false")
+let now = Date()
+let hour: TimeInterval = 3600
+// An old plug-in (before 0.5 it said no version) is behind; nothing installed never is.
+expect(String(PluginCheck.behind([("Claude Code", nil, now - hour)], expected: "0.5.0", installed: true, now: now)), "true")
+expect(String(PluginCheck.behind([("Claude Code", nil, now - hour)], expected: "0.5.0", installed: false, now: now)), "false")
+// The current one is fine, even beside a project's own reporter that says no version.
+expect(String(PluginCheck.behind([("Claude Code", "0.5.0", now - 2 * hour), ("Claude Code", nil, now - hour)], expected: "0.5.0", installed: true, now: now)), "false")
+// A newer app expects a newer plug-in.
+expect(String(PluginCheck.behind([("Claude Code", "0.5.0", now - hour)], expected: "0.6.0", installed: true, now: now)), "true")
+// Codex, Cursor and Gemini reports never count; nor do old reports, nor a build that doesn't know what to expect.
+expect(String(PluginCheck.behind([("Codex", nil, now - hour)], expected: "0.5.0", installed: true, now: now)), "false")
+expect(String(PluginCheck.behind([("Claude Code", nil, now - 30 * hour)], expected: "0.5.0", installed: true, now: now)), "false")
+expect(String(PluginCheck.behind([("Claude Code", nil, now - hour)], expected: "", installed: true, now: now)), "false")
+
+print(failed == 0 ? "All checks pass." : "\(failed) checks failed.")
 exit(failed == 0 ? 0 : 1)

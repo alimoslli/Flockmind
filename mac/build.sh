@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf build && mkdir -p build/Perch.app/Contents/MacOS build/Perch.app/Contents/Resources
-# The plain-words checks first: a build never ships if Perch would say things wrong.
-swiftc Sources/Perch/Plain.swift Tests/main.swift -o build/plain-checks && ./build/plain-checks
+# The checks first: a build never ships if Perch would say things wrong, or misjudge the plug-in's version.
+swiftc Sources/Perch/Plain.swift Sources/Perch/PluginCheck.swift Tests/main.swift -o build/plain-checks && ./build/plain-checks
 swiftc -O -target arm64-apple-macos13 Sources/Perch/*.swift -o build/Perch-arm64
 swiftc -O -target x86_64-apple-macos13 Sources/Perch/*.swift -o build/Perch-x86_64
 lipo -create build/Perch-arm64 build/Perch-x86_64 -output build/Perch.app/Contents/MacOS/Perch
@@ -16,6 +16,9 @@ plutil -replace CFBundleVersion -string "$BUILD" build/Perch.app/Contents/Info.p
 plutil -replace CFBundleShortVersionString -string "1.1.$BUILD" build/Perch.app/Contents/Info.plist
 # The Apple developer team this build trusts for updates (see docs/developer-account.md). Empty until there is one.
 if [ -n "${PERCH_TEAM_ID:-}" ]; then plutil -replace PerchTeamID -string "$PERCH_TEAM_ID" build/Perch.app/Contents/Info.plist; fi
+# The Claude Code plug-in version this build expects, so it can tell you when yours is behind (PluginCheck.swift).
+PLUGIN_VERSION=$(sed -n 's/.*"version": *"\([0-9][0-9.]*\)".*/\1/p' ../plugin/.claude-plugin/plugin.json | head -1)
+if [ -n "$PLUGIN_VERSION" ]; then plutil -replace PerchPluginVersion -string "$PLUGIN_VERSION" build/Perch.app/Contents/Info.plist; fi
 cp Resources/control.html build/Perch.app/Contents/Resources/control.html
 cp Resources/birds.js build/Perch.app/Contents/Resources/birds.js
 # The logo: the PNGs in Icon/ become one Mac icon file.

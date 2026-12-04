@@ -28,13 +28,17 @@ enum Connectors {
     static var cursorOn: Bool { text(".cursor/hooks.json").contains("--report cursor") }
     static var geminiOn: Bool { text(".gemini/settings.json").contains("--report gemini") }
 
-    /// What the Perch window shows under Your AI.
-    static func status() -> [[String: Any]] {
+    /// What the Perch window shows under Your AI. `pluginBehind`: the Claude Code plug-in is older than this build expects.
+    static func status(pluginBehind: Bool = false) -> [[String: Any]] {
         var out: [[String: Any]] = []
         if exists(".claude") {
-            out.append(claudePlugin
-                ? ["key": "claude", "name": "Claude Code", "status": "connected", "note": "Chats on this Mac report tasks, helpers and when they need you."]
-                : ["key": "claude", "name": "Claude Code", "status": "ready", "note": "Chats on this Mac already show up. Add the plug-in for tasks and \"needs you\".", "action": "Add the plug-in"])
+            if !claudePlugin {
+                out.append(["key": "claude", "name": "Claude Code", "status": "ready", "note": "Chats on this Mac already show up. Add the plug-in for tasks and \"needs you\".", "action": "Add the plug-in"])
+            } else if pluginBehind {
+                out.append(["key": "claudeUpdate", "name": "Claude Code", "status": "update", "note": "Your plug-in has an update. Copy one line into Terminal to get it.", "action": "Copy the line"])
+            } else {
+                out.append(["key": "claude", "name": "Claude Code", "status": "connected", "note": "Chats on this Mac report tasks, helpers and when they need you."])
+            }
         } else {
             out.append(["key": "claude", "name": "Claude Code", "status": "missing", "note": "Not on this Mac. For chats on claude.ai, see Cloud chats."])
         }
@@ -73,7 +77,11 @@ enum Connectors {
             let line = "claude plugin marketplace add alimoslli/Perch && claude plugin install perch@perch"
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(line, forType: .string)
-            return "Copied. Paste it into Terminal and press Return, then restart Claude Code. In the Claude app you can also add it under Customize → Plugins."
+            return "Copied. Paste it into Terminal and press Return, then restart Claude Code. In the Claude app you can also add it under Customize → Plugins. To get its updates by itself, in Claude Code type /plugin, open Marketplaces, choose perch and turn on auto-update."
+        case "claudeUpdate":
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(PluginCheck.updateLine, forType: .string)
+            return "Copied. Paste it into Terminal and press Return, then restart Claude Code. To get updates by itself from now on, in Claude Code type /plugin, open Marketplaces, choose perch and turn on auto-update."
         case "codex":
             let events = ["UserPromptSubmit", "PreToolUse", "PermissionRequest", "SubagentStart", "SubagentStop", "Stop", "Interrupt"]
             let ok = edit(".codex/hooks.json") { root in

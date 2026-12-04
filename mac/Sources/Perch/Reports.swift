@@ -29,6 +29,8 @@ struct Report: Codable {
     var summary: String? = nil
     /// When a usage limit lifts ("5pm", or a moment in ISO form), for a chat that hit one.
     var resets: String? = nil
+    /// The Claude Code plug-in's version, in reports it wrote on this Mac (0.5 and later). Nil from anything else.
+    var plugin: String? = nil
     var since: Date
     var at: Date
 }
